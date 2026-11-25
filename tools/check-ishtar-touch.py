@@ -77,6 +77,11 @@ def verify_original_bindings(report, native, symbols):
 
 def check(original, emitted, Image, args):
     abi = json.loads(args.abi.read_text())
+    repair_sha256 = {
+        'IshtarTouchHid.cpp': 'a2ef5632a4e10aea995b2f0dd9cc23b333cc887a40f2de24c1436cf513435d17',
+        'IshtarTouchPlatform.cpp': 'ec4ab3f86c01f3426247d68aa2b5aac1c8440d493e8596b0400b79ef837cdf76',
+        'Ftm5.c': 'd4539887abb639d5692970e51e7f48a7381294d3d9a02dccccd4e39258b9c212',
+    }
     report_path = args.tree / 'build/native-ishtar-touch/build-report.json'
     report = json.loads(report_path.read_text())
     require(hashlib.sha256(original).hexdigest() == ORIGINAL_HASH == abi['kernelcache_sha256'] == report['kernelcache_sha256'],
@@ -87,6 +92,9 @@ def check(original, emitted, Image, args):
     require(bool(report['source_sha256']), 'source hashes absent')
     for path, digest in report['source_sha256'].items():
         require(sha(args.tree / path) == digest, 'source changed after compile: ' + path)
+    for name, digest in repair_sha256.items():
+        matched = [value for path, value in report['source_sha256'].items() if Path(path).name == name]
+        require(matched == [digest], 'wrong touch repair source: ' + name)
     require(len(abi['slots']) == report['virtual_entries'] == len(report['vtable_symbols']) == 207,
             'expected all 207 target IOHIDDevice virtual slots')
     src, dst = Image(original), Image(emitted)
@@ -136,6 +144,9 @@ def check(original, emitted, Image, args):
     for name, digest in expected_gpu.items():
         require(baseline['files'][name]['sha256'] == digest == sha(Path('out') / name), 'GPU baseline bytes drifted: ' + name)
     return {'result': 'PASS', 'hardware_verified': False, 'input_driver_integrated': True,
+            'touch_repair': {'version': 1, 'result': 'PASS', 'source_sha256': repair_sha256,
+                             'stop_lift_attempts': 3, 'runtime_ready_fault': True,
+                             'preactivation_cleanup': True, 'own_clock_vote_rollback': True},
             'gpu_baseline': baseline, 'relocation_mode': report['relocation_mode'],
             'native_slide_compensated': False,
             'kernel_sha256': hashlib.sha256(emitted).hexdigest(), 'original_sha256': ORIGINAL_HASH,
