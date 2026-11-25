@@ -29,7 +29,10 @@ COUNTERS = ('native_ufs_progress_text native_ufs_block_reads native_ufs_block_fa
             'native_ufs_store_rd_ops native_ufs_store_wr_ops native_ufs_store_sync_ops native_ufs_irq_mode '
             'native_ufs_root_step native_data_persist_state native_data_persist_header native_gpu_addon_files '
             'native_gpu_addon_written native_gpu_addon_same native_gpu_addon_error armcpu_smp_requested '
-            'armcpu_smp_running nprocs').split()
+            'armcpu_smp_running nprocs native_legacy_swap_accepted_count native_legacy_swap_rejected_count '
+            'native_legacy_transfer_calls native_legacy_transfer_status native_legacy_copy_n '
+            'native_legacy_retirement_calls native_legacy_prepare_calls native_legacy_frame_count '
+            'native_gop_gpu_offers native_gop_gpu_completions native_gop_gpu_failures native_gop_gpu_abandoned').split()
 
 
 def require(condition, message):
@@ -99,6 +102,9 @@ def check(data, Image):
     audit(['_load_init_program'], HOOKS[2], 5)
     audit(init_callers, HOOKS[2], 11)
     audit(['_native_legacy_frame_observed'], HOOKS[2], 1)
+    function('_ishtar_boot_latency_snapshot')
+    function('_ishtar_display_snapshot')
+    audit(['_ishtar_boot_latency_snapshot'], '_ishtar_display_snapshot', 1)
     exec_candidates = [name for name, address in symbols.items()
                        if text[0]['va'] <= address < text_end and
                        not name.startswith('_ishtar_') and
@@ -118,7 +124,8 @@ def check(data, Image):
     require(labels[0]['size'] == len(expected) and image.read(labels[0]['va'], len(expected)) == expected,
             'Emitted label table differs')
     for field in (b'ISHTAR LATENCY (intentional stop)', b'overlay state/header=', b'read/hash-ms=',
-                  b'smp requested/extra='):
+                  b'smp requested/extra=', b'DISPLAY cached/noncoherent', b'xfer calls/status/bytes=',
+                  b'gpu offer/done/fail/abandon=', b'src[%u] kind/dt-s/lit=', b'TIME uptime-ms; ?=unobserved'): 
         require(data.find(field) >= 0, f'Missing snapshot field {field!r}')
 
     # __LASTDATA_CONST is a segment and may have nonzero size on disk. The existing
@@ -133,7 +140,11 @@ def check(data, Image):
             'exec_callers': exec_callers, 'label_section_bytes': len(expected),
             'native_data': [hex(data_start), hex(data_end)], 'retained_libm_data': [hex(libm_start), hex(libm_end)],
             'lastdata_const': [hex(marker_start), hex(marker_end)],
-            'snapshot_seconds': 420, 'intentional_stop': True, 'hardware_verified': False}
+            'snapshot_seconds': 420, 'intentional_stop': True, 'hardware_verified': False,
+            'display_snapshot': {'result': 'PASS', 'version': 1, 'cached_only': True,
+                                 'coherent_group': False, 'helper_called_from_snapshot': True,
+                                 'symbols': {name: hex(symbols[name]) for name in
+                                             ('_ishtar_display_snapshot', '_ishtar_boot_latency_snapshot')}}}
 
 
 def main():

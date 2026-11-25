@@ -50,7 +50,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         repository: ConCosew/ishtar-device
-        ref: cd01066308eaebc74e09b402d7558338cd08f18e
+        ref: 2e61580e69c17fe1d7702ce79ee985a3cad07912
         token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
         path: device
         persist-credentials: 'false'
@@ -181,6 +181,12 @@ jobs:
         assert Path(''../device/patches/xnu-12377/ishtar-boot-latency.patch'').is_file()
 
         assert ''ishtar-boot-latency.patch'' in Path(''../device/patches/xnu-12377/series'').read_text()
+
+        assert (p/''BootDisplaySnapshot.inc'').is_file()
+
+        assert Path(''../device/reports/boot-display-snapshot.md'').is_file()
+
+        assert ''ishtar_display_snapshot(state->display'' in (p/''BootLatency.inc'').read_text()
 
         print(''latency source contract PASS'')
 
@@ -480,7 +486,7 @@ jobs:
 
         cat > gpu-runtime-notes.md <<''NOTES''
 
-        256 MiB latency diagnostic aligned with ordinary gpu-runtime-44502687562.
+        Cached display follow-up aligned with ordinary gpu-runtime-44502687562 (256 MiB).
 
 
         - Reuses the exact final 256 MiB Setup/no-auto-dim seed, UUID, addon and trust from ordinary 44502687562;
@@ -490,6 +496,9 @@ jobs:
 
         - Default xnu arguments are the ordinary released default plus ishtar-latency=420. The Install and boot
         menu is omitted.
+
+        - Adds cached swap/transfer/CPU copy/GPU/prepare and bounded source-frame statistics. These are not coherent-group
+        or scanout proofs. No new I/O or display behavior.
 
         - This intentionally panics for a diagnostic snapshot 420 seconds after the kernel clock sample; actual
         scheduling can delay it. This is not an unexpected crash or speed fix.
@@ -504,7 +513,7 @@ jobs:
 
         NOTES
 
-        gh release create "$TAG" --repo ConCosew/ishtar-device --target cd01066308eaebc74e09b402d7558338cd08f18e --title "GPU runtime
+        gh release create "$TAG" --repo ConCosew/ishtar-device --target 2e61580e69c17fe1d7702ce79ee985a3cad07912 --title "GPU runtime
         $TAG" --notes-file gpu-runtime-notes.md --prerelease --latest=false
 
         gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json
