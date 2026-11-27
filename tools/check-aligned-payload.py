@@ -31,7 +31,7 @@ def audit_metadata(payload, base):
     assert base['skip_setup'] is True and base['no_auto_dim'] is True
     assert base['setup_transform_reapplied'] is False and base['seed_reused_byte_for_byte'] is True
     args = payload['kernel_args'].split()
-    assert args == BASE_ARGS + ['ishtar-latency=420'], 'ordinary default args changed'
+    assert args == BASE_ARGS, 'ordinary default args changed'
     assert len(args) == len({arg.split('=', 1)[0] for arg in args})
     return args
 
@@ -72,6 +72,7 @@ def main():
         assert config_path.stat().st_size <= 16384
         audit_config(tomllib.loads(config_path.read_text()), kernel_args)
     base['kernel_args'] = kernel_args
+    base['ishtar_latency_seconds'] = 0
     base['payload_checks'] = 'PASS'
     base['final_fat_inputs_verified'] = True
     base['payload_sha256'] = payload['payload_sha256']
