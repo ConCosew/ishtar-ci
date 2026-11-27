@@ -1,4 +1,4 @@
-name: gpu-runtime-rtc-touch-fix-build
+name: gpu-runtime-rtc-touch-vsync60-build
 'on':
   workflow_dispatch:
     inputs:
@@ -15,7 +15,7 @@ name: gpu-runtime-rtc-touch-fix-build
 permissions:
   contents: read
 concurrency:
-  group: gpu-runtime-rtc-touch-fix-${{ github.ref }}
+  group: gpu-runtime-rtc-touch-vsync60-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   checkpoint:
@@ -50,7 +50,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         repository: ConCosew/ishtar-device
-        ref: 1167303fcb8d27a6c98cc5fa7589b6cf550a284e
+        ref: da36a995a3b151167e554ec9f1d4824c0c7f39e1
         token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
         path: device
         persist-credentials: 'false'
@@ -491,7 +491,7 @@ jobs:
       working-directory: unixnu
       env:
         GH_TOKEN: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
-        TAG: gpu-runtime-rtc-touch-fix-${{ github.run_id }}
+        TAG: gpu-runtime-rtc-touch-vsync60-${{ github.run_id }}
       run: 'set -euo pipefail
 
         B=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/boot/boot.img
@@ -512,25 +512,19 @@ jobs:
 
         cat > gpu-runtime-notes.md <<''NOTES''
 
-        Ishtar RTC startup and touch repair. Parent 45932967849 measured IORTC null / 30.001 s.
+        Ishtar display pacing test on the RTC and touch repair from run 46044410042.
 
-        The Ishtar arm64 build now looks for an already matched resource without waiting
+        The only new boot argument is sheng-vsync=60, enabling the existing software
+        timer for registered display listeners. No panel mode, hardware vblank,
+        scanout routing or swap completion change. Effect on the logo stall is unverified.
 
-        for a future match. Calendar initialization stays in place. The default menu
-
-        uses the ordinary arguments and has no intentional diagnostic stop.
-
-
-        Same 256 MiB final seed, UUID, Setup/no-auto-dim, addon, trust and ios_root.
-
-        Touch is enabled by default with the four previously qualified failure-path repairs. No reset, install menu
-        or display change. No hardware-verified speedup
-
-        or fix for the later Apple-logo stall is claimed. Temporary fastboot boot only.
+        RTC startup fix and default touch remain enabled. Same final 256 MiB seed,
+        UUID, Setup/no-auto-dim, addon, trust and ios_root. No install or erase entry,
+        and no scheduled diagnostic stop. Temporary fastboot boot only.
 
         NOTES
 
-        gh release create "$TAG" --repo ConCosew/ishtar-device --target 1167303fcb8d27a6c98cc5fa7589b6cf550a284e --title "GPU runtime
+        gh release create "$TAG" --repo ConCosew/ishtar-device --target da36a995a3b151167e554ec9f1d4824c0c7f39e1 --title "GPU runtime
         $TAG" --notes-file gpu-runtime-notes.md --prerelease --latest=false
 
         gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json

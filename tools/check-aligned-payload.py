@@ -12,7 +12,7 @@ SEED = '23c7a268214bfe3ca66da988883c2ce9f6618eea42dd31c5a6d9d6b88c5a4989'
 GPU = '21d601e84157d8cb935430ac9c9a998a1ec58179ea392142135e39cc21d3081a'
 TRUST = '7aa6455edeabb74f753301a721af51eb2800e026227414bd31e70cffbabe0cef'
 SETUP = '143ac4dbe6141f523a9a1e4a192dce696cb2833aef16eb98c8ad50ce3f1fa2df'
-BASE_ARGS = ['-v', 'serial=3', 'debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'sheng-data-persist=2', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'sheng-fb-gpu=1', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'sheng-aks=1', 'ishtar-touch=1', 'sheng-gpu-addon=1']
+BASE_ARGS = ['-v', 'serial=3', 'debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'sheng-data-persist=2', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'sheng-fb-gpu=1', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'sheng-aks=1', 'ishtar-touch=1', 'sheng-vsync=60', 'sheng-gpu-addon=1']
 
 
 def sha(path):
@@ -31,7 +31,7 @@ def audit_metadata(payload, base):
     assert base['skip_setup'] is True and base['no_auto_dim'] is True
     assert base['setup_transform_reapplied'] is False and base['seed_reused_byte_for_byte'] is True
     args = payload['kernel_args'].split()
-    assert args == BASE_ARGS, 'ordinary default args changed'
+    assert args == BASE_ARGS, '60 Hz software refresh test args differ'
     assert len(args) == len({arg.split('=', 1)[0] for arg in args})
     return args
 
