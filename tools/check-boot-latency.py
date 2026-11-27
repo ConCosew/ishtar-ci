@@ -32,7 +32,8 @@ COUNTERS = ('native_ufs_progress_text native_ufs_block_reads native_ufs_block_fa
             'armcpu_smp_running nprocs native_legacy_swap_accepted_count native_legacy_swap_rejected_count '
             'native_legacy_transfer_calls native_legacy_transfer_status native_legacy_copy_n '
             'native_legacy_retirement_calls native_legacy_prepare_calls native_legacy_frame_count '
-            'native_gop_gpu_offers native_gop_gpu_completions native_gop_gpu_failures native_gop_gpu_abandoned').split()
+            'native_gop_gpu_offers native_gop_gpu_completions native_gop_gpu_failures native_gop_gpu_abandoned '
+            'native_gop_wait_stats native_legacy_swap_timeouts native_legacy_client_calls native_legacy_client_status').split()
 
 
 def require(condition, message):
@@ -105,6 +106,23 @@ def check(data, Image):
     function('_ishtar_boot_latency_snapshot')
     function('_ishtar_display_snapshot')
     audit(['_ishtar_boot_latency_snapshot'], '_ishtar_display_snapshot', 1)
+    rtc = '_ishtar_boot_latency_rtc'
+    initializer = '_IOKitInitializeTime'
+    wait = '__ZN9IOService14waitForServiceEP12OSDictionaryP13mach_timespec'
+    calendar = '_clock_initialize_calendar'
+    for name in (rtc, initializer, wait, calendar, '_ishtar_boot_latency_display_event'):
+        function(name)
+    audit(['_bsd_init'], initializer, 1)
+    audit([initializer], rtc, 2)
+    audit([initializer], wait, 1)
+    audit([initializer], calendar, 1)
+    sites = sorted((int(row['va'], 16), target) for target in (rtc, wait, calendar)
+                   for row in call_sites[target] if row['caller'] == initializer)
+    require([name for _, name in sites] == [rtc, wait, rtc, calendar],
+            'Expected emitted RTC enter/wait/result/calendar order')
+    for caller in ('_native_legacy_swap_validation_observed', '_native_legacy_transfer_observed',
+                   '_native_legacy_retirement_observed'):
+        audit([caller], '_ishtar_boot_latency_display_event', 1)
     exec_candidates = [name for name, address in symbols.items()
                        if text[0]['va'] <= address < text_end and
                        not name.startswith('_ishtar_') and
@@ -125,7 +143,9 @@ def check(data, Image):
             'Emitted label table differs')
     for field in (b'ISHTAR LATENCY (intentional stop)', b'overlay state/header=', b'read/hash-ms=',
                   b'smp requested/extra=', b'DISPLAY cached/noncoherent', b'xfer calls/status/bytes=',
-                  b'gpu offer/done/fail/abandon=', b'src[%u] kind/dt-s/lit=', b'TIME uptime-ms; ?=unobserved'): 
+                  b'gpu offer/done/fail/abandon=', b'src[%u] kind/dt-s/lit=', b'TIME uptime-ms; ?=unobserved',
+                  b'IORTC wait outcome/ms=', b'last accept/xfer/retire ms', b'client create/status=',
+                  b'swap timeout-hook=', b'gpu wait calls/nonwake='):
         require(data.find(field) >= 0, f'Missing snapshot field {field!r}')
 
     # __LASTDATA_CONST is a segment and may have nonzero size on disk. The existing
@@ -141,7 +161,8 @@ def check(data, Image):
             'native_data': [hex(data_start), hex(data_end)], 'retained_libm_data': [hex(libm_start), hex(libm_end)],
             'lastdata_const': [hex(marker_start), hex(marker_end)],
             'snapshot_seconds': 420, 'intentional_stop': True, 'hardware_verified': False,
-            'display_snapshot': {'result': 'PASS', 'version': 1, 'cached_only': True,
+            'rtc_wait_observation': {'result': 'PASS', 'call_order_verified': True, 'timeout_seconds': 30},
+            'display_snapshot': {'result': 'PASS', 'version': 2, 'cached_only': True,
                                  'coherent_group': False, 'helper_called_from_snapshot': True,
                                  'symbols': {name: hex(symbols[name]) for name in
                                              ('_ishtar_display_snapshot', '_ishtar_boot_latency_snapshot')}}}
