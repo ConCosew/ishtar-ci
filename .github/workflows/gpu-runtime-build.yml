@@ -1,4 +1,4 @@
-name: ui-wait-service-registration
+name: ui-wait-service-registration-fix1
 'on':
   workflow_dispatch:
     inputs:
@@ -12,7 +12,7 @@ name: ui-wait-service-registration
 permissions:
   contents: read
 concurrency:
-  group: ui-wait-service-registration-${{ github.ref }}
+  group: ui-wait-service-registration-fix1-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   symbols:
