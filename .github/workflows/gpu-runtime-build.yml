@@ -1,4 +1,4 @@
-name: ui-wait-downstream-static
+name: ui-wait-rbs-request-static
 'on':
   workflow_dispatch:
     inputs:
@@ -12,7 +12,7 @@ name: ui-wait-downstream-static
 permissions:
   contents: read
 concurrency:
-  group: ui-wait-downstream-static-${{ github.ref }}
+  group: ui-wait-rbs-request-static-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   symbols:
@@ -42,7 +42,7 @@ jobs:
         python-version: '3.13'
     - name: Install existing pinned ipsw tool
       run: python3 ishtar-ci/tools/install-ipsw-pinned.py
-    - name: Read explicit dispatch slots, slide metadata and process identity callees
+    - name: Read original RBS method selector and exact pointer chains
       run: python3 ishtar-ci/tools/symbolicate-ui-wait.py --core unixnu --out symbol-report
     - name: Retain bounded evidence
       if: always()
