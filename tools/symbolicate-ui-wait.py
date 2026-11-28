@@ -29,6 +29,117 @@ dmg=decrypt_aea(p)
 mount=out/'systemos';mount.mkdir(exist_ok=True)
 print('Mount SystemOS read-only; original bytes remain unchanged',flush=True)
 subprocess.run(['hdiutil','attach','-readonly','-nobrowse','-mountpoint',str(mount),str(dmg)],check=True,capture_output=True)
+# Included into the read-only symbol task after the cache identity is qualified.
+def collect_focused_cache(cache_dir, maps, images, symbol, localoff, region, indexed, out):
+ import bisect, hashlib, json, mmap, struct
+ selected={
+  '/System/Library/Frameworks/ActivityKit.framework/ActivityKit',
+  '/System/Library/PrivateFrameworks/BoardServices.framework/BoardServices',
+  '/System/Library/PrivateFrameworks/BaseBoard.framework/BaseBoard',
+  '/usr/lib/swift/libswiftDispatch.dylib',
+  '/usr/lib/system/libdispatch.dylib',
+  '/usr/lib/system/libsystem_kernel.dylib',
+ }
+ def readva(va,size):
+  assert 0<=size<=8*1024**2
+  m=next((x for x in maps if x['va']<=va and va+size<=x['va']+x['size']),None)
+  assert m is not None,(hex(va),size)
+  with (cache_dir/m['file']).open('rb') as f:
+   f.seek(m['fileoff']+va-m['va']);data=f.read(size)
+  assert len(data)==size
+  return data
+ def uleb(b,at):
+  value=shift=0
+  for _ in range(10):
+   x=b[at];at+=1;value|=(x&127)<<shift
+   if not x&128:return value,at
+   shift+=7
+  raise ValueError('oversized ULEB')
+ def export_trie(blob,base):
+  result=[];seen=set()
+  def walk(at,name,depth):
+   assert depth<256 and (at,name) not in seen
+   seen.add((at,name));terminal,pos=uleb(blob,at);end=pos+terminal;assert end<len(blob)
+   if terminal:
+    flags,p=uleb(blob,pos)
+    if flags&8:result.append(dict(name=name,flags=flags,reexport=True))
+    else:
+     address,p=uleb(blob,p);result.append(dict(name=name,flags=flags,va=hex(base+address)))
+   children=blob[end];pos=end+1
+   for _ in range(children):
+    e=blob.index(0,pos);suffix=blob[pos:e].decode();child,pos=uleb(blob,e+1);walk(child,name+suffix,depth+1)
+  if blob:walk(0,'',0)
+  return result
+ targets=[];total=0
+ for im in images:
+  if im['path'] not in selected:continue
+  header=readva(im['va'],32);magic,cpu,sub,filetype,ncmd,szcmd,flags,res=struct.unpack('<8I',header);assert magic==0xfeedfacf and szcmd<65536
+  raw=readva(im['va'],32+szcmd);off=32;segments=[];sections=[];linkdata={}
+  for _ in range(ncmd):
+   cmd,sz=struct.unpack_from('<2I',raw,off);assert sz>=8 and off+sz<=len(raw)
+   if cmd==0x19:
+    name,va,vsize,fo,fs,mp,prot,nsect,sflags=struct.unpack_from('<16s4Q4I',raw,off+8);name=name.rstrip(b'\0').decode()
+    segments.append(dict(name=name,va=va,size=vsize,fileoff=fo,filesize=fs,prot=prot))
+    for j in range(nsect):
+     sec,seg,addr,size,so,align,rel,nrel,sf,r1,r2,r3=struct.unpack_from('<16s16s2Q8I',raw,off+72+j*80)
+     sections.append(dict(name=sec.rstrip(b'\0').decode(),segment=name,va=addr,size=size,flags=sf))
+   elif cmd in (0x80000033,0x26):linkdata[cmd]=struct.unpack_from('<2I',raw,off+8)
+   elif cmd in (0x22,0x80000022):linkdata.setdefault(0x80000033,struct.unpack_from('<2I',raw,off+40))
+   off+=sz
+  assert off==len(raw)
+  link=next(x for x in segments if x['name']=='__LINKEDIT')
+  def linkbytes(cmd):
+   fo,n=linkdata.get(cmd,(0,0))
+   if not n:return b''
+   assert n<=4*1024**2 and link['fileoff']<=fo and fo+n<=link['fileoff']+link['filesize']
+   return readva(link['va']+fo-link['fileoff'],n)
+  starts=[];va=im['va'];b=linkbytes(0x26);pos=0
+  while pos<len(b):
+   delta,pos=uleb(b,pos)
+   if not delta:break
+   va+=delta;starts.append(hex(va))
+  exports=export_trie(linkbytes(0x80000033),im['va'])
+  regions=[]
+  for sec in sections:
+   # Retain code and direct reference metadata only; no shared LINKEDIT copy.
+   if not sec['size'] or sec['flags']&255 in (1,12,18):continue
+   assert sec['size']<=4*1024**2
+   total+=sec['size'];assert total<=12*1024**2
+   data=readva(sec['va'],sec['size']);regions.append({**sec,'sha256':hashlib.sha256(data).hexdigest(),'bytes':data.hex()})
+  key=im['va']-region
+  if key not in indexed:
+   syms=[]
+   with symbol.open('rb') as f,mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as b:
+    lo,ls=struct.unpack_from('<2Q',b,localoff);no,nc,so,ss,eo,ec=struct.unpack_from('<6I',b,lo)
+    entry=next((struct.unpack_from('<2I',b,lo+eo+i*16+8) for i in range(ec) if struct.unpack_from('<Q',b,lo+eo+i*16)[0]==key),None)
+    if entry:
+     st,count=entry;assert st+count<=nc
+     for i in range(st,st+count):
+      string,kind,sect,_,value=struct.unpack_from('<IBBHQ',b,lo+no+i*16)
+      if not kind&0xe0 and kind&0xe==0xe and sect and im['va']<=value<im['va']+im['size']:
+       assert string<ss;pos=lo+so+string;end=b.find(b'\0',pos,lo+so+ss);assert end>=pos;syms.append((value,b[pos:end].decode(errors='replace')))
+   indexed[key]=sorted(syms)
+  # Stubs outside the image's text in the split cache still resolve original calls.
+  branches=set()
+  for sec in regions:
+   if not sec['flags']&0x80000000:continue
+   data=bytes.fromhex(sec['bytes'])
+   for at in range(0,len(data)-3,4):
+    word=struct.unpack_from('<I',data,at)[0]
+    if word&0x7c000000==0x14000000:
+     imm=word&0x3ffffff
+     if imm&0x2000000:imm-=1<<26
+     dest=sec['va']+at+imm*4
+     if not any(s['va']<=dest< s['va']+s['size'] for s in regions):branches.add(dest)
+  stubs=[]
+  for dest in sorted(branches):
+   if any(m['va']<=dest and dest+32<=m['va']+m['size'] for m in maps):stubs.append(dict(va=hex(dest),bytes=readva(dest,32).hex()))
+  targets.append(dict(identity=im,segments=segments,regions=regions,function_starts=starts,exports=exports,local_symbols=[dict(va=hex(v),name=n) for v,n in indexed[key]],external_branch_targets=stubs))
+ assert len(targets)==len(selected)
+ output=dict(result='PASS',cache_region=hex(region),selected_bytes=total,images=targets,limitations=['Read-only sections retain original cache pointer encodings, not runtime pointers.','OCR candidates remain candidates.','Local/nearest symbols alone do not establish the containing function; consult function starts and exports.'],original_files_modified=False,hardware_verified=False)
+ (out/'focused-images.json').write_text(json.dumps(output,separators=(',',':'))+'\n')
+ print('Focused caller image sections and exports retained: '+str(total)+' bytes',flush=True)
+
 try:
  cache_dir=mount/'System/Library/Caches/com.apple.dyld'
  caches=[p for p in cache_dir.glob('dyld_shared_cache_arm64*') if p.suffix not in ('.symbols',) and p.name in ('dyld_shared_cache_arm64e','dyld_shared_cache_arm64')]
@@ -116,5 +227,6 @@ try:
  result=dict(result='PASS',source=record,cache=main.name,cache_uuid=uuid,symbol_uuid_matches=True,cache_slide=queries['cache_slide'],images=images,frames=results,snippets=snippets,original_files_modified=False,hardware_verified=False)
  (out/'symbolication.json').write_text(json.dumps(result,indent=2)+'\n')
  print(json.dumps(dict(cache=main.name,frames=results),indent=2),flush=True)
+ collect_focused_cache(cache_dir, maps, images, symbol, localoff, region, indexed, out)
 finally:
  subprocess.run(['hdiutil','detach',str(mount)],check=True,capture_output=True)
