@@ -14,8 +14,9 @@ print('Read fixed Phone BuildManifest and SystemOS only',flush=True)
 with zipfile.ZipFile(RangeFile(url)) as z:
  manifest=plistlib.loads(z.read('BuildManifest.plist'))
  assert manifest['ProductBuildVersion']=='24A446' and manifest['ProductVersion']=='27.0.1'
- identities=[i for i in manifest['BuildIdentities'] if i['Info']['DeviceClass']=='d94ap']
- assert identities and all(i['Manifest']['Cryptex1,SystemOS']['Info']['Path']==member for i in identities)
+ identities=[i for i in manifest['BuildIdentities'] if i['Info']['DeviceClass']=='d94ap' and i['Info'].get('Variant')=='Customer Erase Install (IPSW)']
+ assert len(identities)==1 and identities[0]['Manifest']['Cryptex1,SystemOS']['Info']['Path']==member
+ (out/'input-identity.json').write_text(json.dumps(dict(build='24A446',device_class='d94ap',variant=identities[0]['Info']['Variant'],member=member))+'\n')
  info=z.getinfo(member);assert info.file_size==expected_size
  h=hashlib.sha256();total=0
  with z.open(info) as src,p.open('wb') as dst:
