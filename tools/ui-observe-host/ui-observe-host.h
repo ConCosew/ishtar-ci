@@ -33,5 +33,10 @@ static void thread_set_thread_name(thread_t thread,const char *name) {(void)thre
 static void thread_deallocate(thread_t thread) {(void)thread;}
 static void assert_wait_timeout(event_t event,int flag,unsigned delay,unsigned scale) {(void)event;(void)flag;(void)delay;(void)scale;}
 static void thread_block(void *continuation) {(void)continuation;assert(!"host test must not execute a perpetual worker");}
-static size_t strlcpy(char *out,const char *text,size_t size) {size_t n=strlen(text);if(size){size_t copy=n<size-1?n:size-1;memcpy(out,text,copy);out[copy]=0;}return n;}
+// Keep the test implementation separate from libc declarations and fortify macros.
+static size_t ui_test_strlcpy(char *out,const char *text,size_t size) {size_t n=strlen(text);if(size){size_t copy=n<size-1?n:size-1;memcpy(out,text,copy);out[copy]=0;}return n;}
+#ifdef strlcpy
+#undef strlcpy
+#endif
+#define strlcpy ui_test_strlcpy
 #endif
