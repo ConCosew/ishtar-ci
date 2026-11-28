@@ -42,6 +42,6 @@ def main():
         for caller,callee in edges:assert symbols[callee] in calls(native,symbols[caller]),(caller,callee)
         for text in (b'ishtar-ui-observe',b'LIVE USERSPACE',b'MARKS oldest->newest'):
             assert image.find(text)>=0,text
-    result={'result':'PASS','hardware_verified':False,'intentional_stop':False,'disk_log_enabled':False,'kernel_sha256':sha(a.kernel),'source_sha256':sources,'host':host,'required_symbols':{n:hex(symbols[n]) for n in required},'call_edges':[{'caller':x,'callee':y} for x,y in edges],'observer_bootarg':'ishtar-ui-observe=1','tag':'ui-startup-01','quiet_scanout_ms':10000,'direct_scanout_supported':False}
+    result={'result':'PASS','hardware_verified':False,'intentional_stop':False,'disk_log_enabled':False,'kernel_sha256':sha(a.kernel),'source_sha256':sources,'host':host,'required_symbols':{n:hex(symbols[n]) for n in required},'call_edges':[{'caller':x,'callee':y} for x,y in edges],'observer_bootarg':'ishtar-ui-observe=1','tag':'ui-gpu-boot-01','quiet_scanout_ms':10000,'direct_scanout_supported':False}
     a.report.parent.mkdir(parents=True,exist_ok=True);a.report.write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8',newline='\n');print(json.dumps(result))
 if __name__=='__main__':main()

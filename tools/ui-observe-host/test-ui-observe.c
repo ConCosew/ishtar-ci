@@ -1,6 +1,8 @@
 #define ISHTAR_UI_OBSERVE_HOST_TEST 1
 #include "IshtarUiObserve.c"
 char boot_process_rows[10][120];
+volatile uint32_t native_gpu_power_stage,ishtar_gpu_metal_stage,ishtar_gpu_runtime_status;
+char ishtar_gpu_boot_rows[8][64];
 volatile unsigned boot_process_passes,boot_process_seen,boot_process_attempts,boot_process_busy;
 char boot_ui_trace_rows[14][120],boot_ui_trace_label[120];
 volatile unsigned boot_ui_trace_phase,boot_ui_trace_index;
@@ -48,7 +50,11 @@ int main(void) {
     for(unsigned i=0;i<16;++i)native_adreno_metal_diag.marks[i]=0x6800+i;
     strcpy(boot_process_rows[2],"SpringBoard p71 n12 r0 w12");
     strcpy(boot_ui_trace_rows[0],"STKS p71 pc=1234 lr=5678");
+    native_gpu_power_stage=3;ishtar_gpu_metal_stage=2;
+    memset(ishtar_gpu_boot_rows[4],'G',64);
     ui_tick(view);assert(view->paints==1 && view->visible);
+    assert(strstr(view->rows[43],"stage=3") && strstr(view->rows[43],"metal=2"));
+    assert(strlen(view->rows[44])==strlen("GPU boot 4: ")+63);
     assert(strstr(view->rows[5],"6804") && strstr(view->rows[5],"6803"));
     assert(strstr(view->rows[12],"SpringBoard") && strstr(view->rows[20],"STKS"));
     for(unsigned i=0;i<32;++i)assert(allocation[i]==0x5a && pixels[bytes+i]==0x5a);
