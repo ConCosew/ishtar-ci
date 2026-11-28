@@ -29,6 +29,9 @@ def main():
     inputs=json.loads((build/'ishtar-gpu-inputs.json').read_text());assert inputs['windows'][0]['base']==0x3d68000 and inputs['defines']['ISHTAR_GMU_CORE_GPU_DELTA']==0x68000
     assert helpers.sha(build/'IshtarGpuInputs.h')==inputs['header_sha256']
     assert helpers.sha(build/'libNativeLegacyDisplay.late.a')==r['archive_sha256']
+    assert r['gpu_static_initialization']=='constant-data-no-dynamic-initializer'
+    assert helpers.sha(build/'IshtarGpuBootstrap.o')==r['gpu_object_sha256']
+    assert helpers.sha(build/'IshtarGpuBootstrap.late.o')==r['gpu_late_object_sha256']
     expected=['_ishtar_gpu_bootstrap_start','_native_legacy_display_late_probe','_kernel_thread_start','_native_adreno_publish','_NativeAdrenoGmuContextBringup','_NativeAdrenoGpuContextBringup','_ShengGmuColdStart','_native_adreno_accelerator_allocate','_native_gpu_power_stage','_ishtar_gpu_metal_stage','_ishtar_gpu_runtime_status','_ishtar_gpu_boot_rows']
     with a.kernel.open('rb') as f,helpers.Mapped(f.fileno(),0,access=mmap.ACCESS_READ) as data:
         kc=Image(data);native=Image(data,kc.entries['com.apple.kernel'][1]);symbols={n:va for va,names in native.symbols().items() for n in names}
