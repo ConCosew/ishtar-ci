@@ -23,25 +23,162 @@ with zipfile.ZipFile(RangeFile(url)) as z:
   while b:=src.read(8*1024**2):
    dst.write(b);h.update(b);total+=len(b)
  assert total==expected_size
+assert h.hexdigest()=='0e14e913f16d9a4e0b94844153f075592dba3c981c87211fbbaac53f59f8c586'
 record=dict(member=member,size=total,sha256=h.hexdigest(),source=url)
 p.with_suffix('.aea.json').write_text(json.dumps(record)+'\n')
 dmg=decrypt_aea(p)
+with dmg.open('rb') as f:assert hashlib.file_digest(f,'sha256').hexdigest()=='f6d10101770604271c332d27290a48558ceb34f041c4020aae07ee6ca80dbb1b'
 mount=out/'systemos';mount.mkdir(exist_ok=True)
 print('Mount SystemOS read-only; original bytes remain unchanged',flush=True)
 subprocess.run(['hdiutil','attach','-readonly','-nobrowse','-mountpoint',str(mount),str(dmg)],check=True,capture_output=True)
+"""Additional immutable cache evidence and service files for endpoint follow-up."""
+import hashlib,json,mmap,os,plistlib,re,struct
+from pathlib import Path
+
+SELECTED={
+ '/System/Library/Frameworks/ActivityKit.framework/ActivityKit',
+ '/System/Library/PrivateFrameworks/SessionFoundation.framework/SessionFoundation',
+ '/System/Library/PrivateFrameworks/ChronoCore.framework/ChronoCore',
+ '/System/Library/PrivateFrameworks/ChronoServices.framework/ChronoServices',
+ '/System/Library/PrivateFrameworks/ActivityUIServices.framework/ActivityUIServices',
+ '/System/Library/PrivateFrameworks/BoardServices.framework/BoardServices',
+ '/System/Library/PrivateFrameworks/BaseBoard.framework/BaseBoard',
+}
+
+def collect_service_files(mount,out):
+ def plain(v):
+  if isinstance(v,bytes):return {'data_hex':v.hex()}
+  if isinstance(v,dict):return {k:plain(x) for k,x in v.items()}
+  if isinstance(v,list):return [plain(x) for x in v]
+  if hasattr(v,'isoformat'):return v.isoformat()
+  return v
+ roots=['System/Library/LaunchDaemons','System/Library/LaunchAgents','Library/LaunchDaemons']
+ inventory=[];chosen=[];programs=set();coverage=[]
+ for root in roots:
+  folder=mount/root;coverage.append(dict(path=root,exists=folder.exists(),symlink=folder.is_symlink()))
+  if not folder.is_dir():continue
+  for p in sorted(folder.glob('*.plist')):
+   if not p.is_file():continue
+   data=p.read_bytes();assert len(data)<2*1024**2
+   try:r=plistlib.loads(data)
+   except Exception as e:inventory.append(dict(path=p.relative_to(mount).as_posix(),error=type(e).__name__,sha256=hashlib.sha256(data).hexdigest()));continue
+   item=dict(path=p.relative_to(mount).as_posix(),sha256=hashlib.sha256(data).hexdigest(),size=len(data),label=r.get('Label'),program=r.get('Program'),arguments=r.get('ProgramArguments'),mach_services=plain(r.get('MachServices')))
+   inventory.append(item)
+   if re.search(r'(?i)activitykit|liveactivities|chrono|SessionFoundation',str(r)+p.name):
+    chosen.append({**item,'parsed':plain(r),'original_hex':data.hex()})
+    program=r.get('Program') or next(iter(r.get('ProgramArguments',[])),None)
+    if program and program.startswith('/'):programs.add(program)
+ # Enumerate matching receiver names and related bundle metadata without following links.
+ files=[];bundle_plists=[];walk_count=0
+ for directory,dirs,names in os.walk(mount,followlinks=False):
+  dirs[:]=[x for x in dirs if not (Path(directory)/x).is_symlink()]
+  walk_count+=1;assert walk_count<100000
+  for name in names:
+   p=Path(directory)/name;rel=p.relative_to(mount).as_posix()
+   if name in ('liveactivitiesd','chronod'):programs.add('/'+rel)
+   if name=='Info.plist' and re.search(r'(?i)activitykit|liveactivit|chrono|SessionFoundation',rel):
+    data=p.read_bytes();assert len(data)<2*1024**2
+    try:value=plain(plistlib.loads(data))
+    except Exception as e:value={'error':type(e).__name__}
+    bundle_plists.append(dict(path=rel,size=len(data),sha256=hashlib.sha256(data).hexdigest(),parsed=value,original_hex=data.hex()))
+ total=0
+ for program in sorted(programs):
+  p=mount/program.lstrip('/');item=dict(path=program,exists=p.exists(),symlink=p.is_symlink())
+  if p.is_file() and not p.is_symlink():
+   size=p.stat().st_size;assert size<48*1024**2;total+=size;assert total<96*1024**2
+   data=p.read_bytes();item.update(size=size,sha256=hashlib.sha256(data).hexdigest(),file='receiver-'+str(len(files))+'.json')
+   (out/item['file']).write_text(json.dumps(dict(path=program,size=size,sha256=item['sha256'],bytes=data.hex()),separators=(',',':'))+'\n')
+  files.append(item)
+ result=dict(result='PASS',launchd_coverage=coverage,walked_directories=walk_count,launchd_inventory=inventory,selected_plists=chosen,bundle_plists=bundle_plists,programs=files,original_files_modified=False,hardware_verified=False,limitations=['Absence from this mounted SystemOS volume is not absence from the complete installed system.','All programs were read as bytes, never executed.'])
+ (out/'service-files.json').write_text(json.dumps(result,indent=2)+'\n')
+ print('Service files retained: '+str(len(chosen))+' launchd plists, '+str(len(files))+' program candidates',flush=True)
+
+def collect_cache_extras(cache_dir,maps,images,region,main,out):
+ def readva(va,size):
+  m=next((x for x in maps if x['va']<=va and va+size<=x['va']+x['size']),None)
+  if m is None:return None
+  with (cache_dir/m['file']).open('rb') as f:
+   f.seek(m['fileoff']+va-m['va']);b=f.read(size)
+  assert len(b)==size;return b
+ # Preserve main cache header for exact ObjC optimization offsets and versions.
+ with main.open('rb') as f:header=f.read(4096)
+ # Selected original address resolves the formerly unnamed outgoing selector.
+ windows=[]
+ for va in [0x1f68a326e]:
+  b=readva(va,512)
+  windows.append(dict(va=hex(va),mapped=b is not None,bytes=b.hex() if b else None,sha256=hashlib.sha256(b).hexdigest() if b else None))
+ # Cache-wide literal search records which original image contains the endpoint,
+ # without treating a string match alone as a receiver registration.
+ needles=[b'com.apple.activitykit.output',b'ActivityOutputService',b'ActivityOutputClient',b'XPCInterfaceDomain']
+ hits=[]
+ for im in images:
+  raw=readva(im['va'],32)
+  if raw is None:continue
+  n,sz=struct.unpack_from('<2I',raw,16)
+  assert n<2048 and sz<256*1024
+  raw=readva(im['va']+32,sz)
+  if raw is None:continue
+  off=0
+  for _ in range(n):
+   cmd,size=struct.unpack_from('<2I',raw,off);assert size>=8 and off+size<=len(raw)
+   if cmd==0x19:
+    nsec=struct.unpack_from('<I',raw,off+64)[0];assert 72+nsec*80<=size
+    for j in range(nsec):
+     s=off+72+j*80;name=raw[s:s+16].rstrip(b'\0').decode();va,count=struct.unpack_from('<2Q',raw,s+32)
+     if name in ('__cstring','__swift5_reflstr','__objc_classname','__objc_methname') and 0<count<=16*1024**2:
+      b=readva(va,count)
+      if b is None:continue
+      for needle in needles:
+       at=0
+       while (at:=b.find(needle,at))>=0:
+        end=b.find(b'\0',at,min(len(b),at+512));end=end if end>=0 else min(len(b),at+len(needle)+128)
+        hits.append(dict(image=im['path'],section=name,va=hex(va+at),needle=needle.decode(),context=b[at:end].decode(errors='replace')));at+=len(needle)
+        assert len(hits)<20000
+   off+=size
+ result=dict(result='PASS',cache_header=dict(bytes=header.hex(),sha256=hashlib.sha256(header).hexdigest()),address_windows=windows,cache_string_hits=hits,selected_images=sorted(SELECTED),original_files_modified=False,hardware_verified=False)
+ (out/'cache-extras.json').write_text(json.dumps(result,indent=2)+'\n')
+ for hit in hits:
+  if hit['needle'] in ('com.apple.activitykit.output','ActivityOutputService'):SELECTED.add(hit['image'])
+ print('Cache-wide endpoint literals retained: '+str(len(hits)),flush=True)
+ return hits
+
+def collect_external_strings(maps,cache_dir,out):
+ r=json.loads((out/'focused-images.json').read_text());targets={}
+ def add(va,origin):
+  if va in targets:return
+  m=next((x for x in maps if x['va']<=va and va+512<=x['va']+x['size']),None)
+  if m is None:return
+  with (cache_dir/m['file']).open('rb') as f:
+   f.seek(m['fileoff']+va-m['va']);data=f.read(512)
+  end=data.find(b'\0')
+  if end<=0:return
+  try:s=data[:end].decode('utf-8')
+  except UnicodeError:return
+  if not s.isprintable():return
+  targets[va]=dict(va=hex(va),text=s,bytes=data[:end+1].hex(),origin=origin,sha256=hashlib.sha256(data[:end+1]).hexdigest())
+ for im in r['images']:
+  for stub in im['external_branch_targets']:
+   b=bytes.fromhex(stub['bytes']);w0,w1=struct.unpack_from('<2I',b)
+   if w0&0x9f000000==0x90000000 and w1&0x7f000000==0x11000000 and (w0&31)==((w1>>5)&31):
+    imm=((w0>>29)&3)|(((w0>>5)&0x7ffff)<<2)
+    if imm&0x100000:imm-=0x200000
+    va=(int(stub['va'],16)&~4095)+(imm<<12)+(((w1>>10)&4095)<<(12 if w1&(1<<22) else 0))
+    add(va,dict(kind='external stub adrp/add',stub=stub['va']))
+  for sec in im['regions']:
+   if sec['name']=='__objc_selrefs':
+    b=bytes.fromhex(sec['bytes'])
+    for off in range(0,len(b)-7,8):
+     raw=struct.unpack_from('<Q',b,off)[0]
+     for va in {raw,raw&0xfffffffff,raw&0x7ffffffff}:add(va,dict(kind='raw selector reference candidate',at=hex(sec['va']+off),raw=hex(raw)))
+ (out/'external-strings.json').write_text(json.dumps(dict(result='PASS',strings=list(targets.values()),original_files_modified=False),indent=2)+'\n')
+ print('External selector strings retained: '+str(len(targets)),flush=True)
+
 # Included into the read-only symbol task after the cache identity is qualified.
 def collect_focused_cache(cache_dir, maps, images, symbol, localoff, region, indexed, out):
  import bisect, hashlib, json, mmap, struct
- selected={
-  '/System/Library/Frameworks/ActivityKit.framework/ActivityKit',
-  '/System/Library/PrivateFrameworks/BoardServices.framework/BoardServices',
-  '/System/Library/PrivateFrameworks/BaseBoard.framework/BaseBoard',
-  '/usr/lib/swift/libswiftDispatch.dylib',
-  '/usr/lib/system/libdispatch.dylib',
-  '/usr/lib/system/libsystem_kernel.dylib',
- }
+ selected=SELECTED
  def readva(va,size):
-  assert 0<=size<=8*1024**2
+  assert 0<=size<=32*1024**2
   m=next((x for x in maps if x['va']<=va and va+size<=x['va']+x['size']),None)
   assert m is not None,(hex(va),size)
   with (cache_dir/m['file']).open('rb') as f:
@@ -103,8 +240,8 @@ def collect_focused_cache(cache_dir, maps, images, symbol, localoff, region, ind
   for sec in sections:
    # Retain code and direct reference metadata only; no shared LINKEDIT copy.
    if not sec['size'] or sec['flags']&255 in (1,12,18):continue
-   assert sec['size']<=4*1024**2
-   total+=sec['size'];assert total<=12*1024**2
+   assert sec['size']<=16*1024**2
+   total+=sec['size'];assert total<=64*1024**2
    data=readva(sec['va'],sec['size']);regions.append({**sec,'sha256':hashlib.sha256(data).hexdigest(),'bytes':data.hex()})
   key=im['va']-region
   if key not in indexed:
@@ -155,6 +292,7 @@ try:
   assert b[:7]==b'dyld_v1'
   uuid=b[88:104].hex();symbol_uuid=b[uuidfield:uuidfield+16]
   region=struct.unpack_from('<Q',b,regionoff)[0]
+  assert uuid=='1892d244891c3c95a09a2810410fdcf8'
   off,n=struct.unpack_from('<2Q',b,textoff);assert n<100000 and off+n*textsize<=len(b)
   for i in range(n):
    iu,va,size,path=struct.unpack_from('<16sQ2I',b,off+i*textsize)
@@ -227,6 +365,9 @@ try:
  result=dict(result='PASS',source=record,cache=main.name,cache_uuid=uuid,symbol_uuid_matches=True,cache_slide=queries['cache_slide'],images=images,frames=results,snippets=snippets,original_files_modified=False,hardware_verified=False)
  (out/'symbolication.json').write_text(json.dumps(result,indent=2)+'\n')
  print(json.dumps(dict(cache=main.name,frames=results),indent=2),flush=True)
+ collect_cache_extras(cache_dir,maps,images,region,main,out)
+ collect_service_files(mount,out)
  collect_focused_cache(cache_dir, maps, images, symbol, localoff, region, indexed, out)
+ collect_external_strings(maps,cache_dir,out)
 finally:
  subprocess.run(['hdiutil','detach',str(mount)],check=True,capture_output=True)

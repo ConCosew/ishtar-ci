@@ -1,4 +1,4 @@
-name: ui-wait-symbols
+name: ui-wait-service-static
 'on':
   workflow_dispatch:
     inputs:
@@ -12,7 +12,7 @@ name: ui-wait-symbols
 permissions:
   contents: read
 concurrency:
-  group: ui-wait-symbols-${{ github.ref }}
+  group: ui-wait-service-static-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   symbols:
@@ -42,7 +42,7 @@ jobs:
         python-version: '3.13'
     - name: Install existing pinned ipsw tool
       run: python3 ishtar-ci/tools/install-ipsw-pinned.py
-    - name: Symbolicate same-boot Phone addresses against unchanged SystemOS
+    - name: Audit ActivityKit endpoint routing and receiver files read-only
       run: python3 ishtar-ci/tools/symbolicate-ui-wait.py --core unixnu --out symbol-report
     - name: Retain bounded evidence
       if: always()
