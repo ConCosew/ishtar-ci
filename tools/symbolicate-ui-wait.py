@@ -49,15 +49,20 @@ try:
    iu,va,size,path=struct.unpack_from('<16sQ2I',b,off+i*textsize)
    end=b.find(b'\0',path,path+4096);assert end>=path
    images.append(dict(va=va,size=size,path=b[path:end].decode(),uuid=iu.hex()))
+ cache_inventory=[]
  for path in sorted(cache_dir.glob(main.name+'*')):
-  if path==symbol:continue
+  if path==symbol or not path.is_file():continue
   with path.open('rb') as f:
-   header=f.read(256);assert header[:7]==b'dyld_v1'
+   header=f.read(256)
+   cache_inventory.append(dict(file=path.name,bytes=path.stat().st_size,magic=header[:16].hex()))
+   if header[:7]!=b'dyld_v1':continue  # the same prefix also names non-cache sidecars
    mo,mc=struct.unpack_from('<2I',header,16);assert mc<64
    f.seek(mo);raw=f.read(mc*32)
    for i in range(mc):
     va,sz,fo,mp,prot=struct.unpack_from('<3Q2I',raw,i*32)
+    assert fo+sz<=path.stat().st_size
     maps.append(dict(file=path.name,va=va,size=sz,fileoff=fo,prot=prot))
+ (out/'cache-inventory.json').write_text(json.dumps(dict(files=cache_inventory,images=images,mappings=maps),indent=2)+'\n')
  # Literal readings and explicitly-labelled single-character OCR candidates.
  items=[dict(role='PC',token=None,raw_va=queries['raw_pc'],ocr_uncertain=False),dict(role='LR',token=None,raw_va=queries['raw_lr'],ocr_uncertain=False)]
  items += [r for r in queries['addresses'] if 'raw_va' in r]
