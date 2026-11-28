@@ -2,7 +2,8 @@
 #include "IshtarUiObserve.c"
 char boot_process_rows[10][120];
 volatile uint32_t native_gpu_power_stage,ishtar_gpu_metal_stage,ishtar_gpu_runtime_status;
-char ishtar_gpu_boot_rows[8][64];
+char (*ishtar_gpu_boot_rows)[64];
+static char test_gpu_rows[8][64];
 volatile unsigned boot_process_passes,boot_process_seen,boot_process_attempts,boot_process_busy;
 char boot_ui_trace_rows[14][120],boot_ui_trace_label[120];
 volatile unsigned boot_ui_trace_phase,boot_ui_trace_index;
@@ -51,6 +52,9 @@ int main(void) {
     strcpy(boot_process_rows[2],"SpringBoard p71 n12 r0 w12");
     strcpy(boot_ui_trace_rows[0],"STKS p71 pc=1234 lr=5678");
     native_gpu_power_stage=3;ishtar_gpu_metal_stage=2;
+    assert(!ishtar_gpu_boot_rows);ui_rows(view,fake_ms);
+    assert(strcmp(view->rows[44],"GPU boot 4: ")==0);
+    __atomic_store_n(&ishtar_gpu_boot_rows,test_gpu_rows,__ATOMIC_RELEASE);
     memset(ishtar_gpu_boot_rows[4],'G',64);
     ui_tick(view);assert(view->paints==1 && view->visible);
     assert(strstr(view->rows[43],"stage=3") && strstr(view->rows[43],"metal=2"));
