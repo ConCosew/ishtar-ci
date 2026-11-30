@@ -15,10 +15,11 @@ typedef int thread_t;
 #define MINPRI_KERNEL 1
 #define KERN_SUCCESS 0
 static uint64_t fake_ms;
-static unsigned observe_enabled=1,direct_mode,allocations,threads_created,allocation_failure,thread_failure,format_while_locked;
+static unsigned observe_enabled=1,direct_mode,ui_wq_diag_enabled,allocations,threads_created,allocation_failure,thread_failure,format_while_locked;
 static int PE_parse_boot_argn(const char *name,void *out,int length) {
     if(!strcmp(name,"ishtar-ui-observe")) {assert(length==(int)sizeof(unsigned));memcpy(out,&observe_enabled,sizeof observe_enabled);return 1;}
     if(!strcmp(name,"sheng-dpu-scanout")) {assert(length==(int)sizeof(unsigned));memcpy(out,&direct_mode,sizeof direct_mode);return 1;}
+    if(!strcmp(name,"ui-wq-diag")) {assert(length==(int)sizeof(unsigned));memcpy(out,&ui_wq_diag_enabled,sizeof ui_wq_diag_enabled);return 1;}
     return 0;
 }
 static void *IOMalloc(size_t bytes) {++allocations;return allocation_failure?NULL:malloc(bytes);}

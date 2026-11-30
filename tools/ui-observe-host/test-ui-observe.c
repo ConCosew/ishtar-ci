@@ -1,5 +1,29 @@
 #define ISHTAR_UI_OBSERVE_HOST_TEST 1
 #include "IshtarUiObserve.c"
+#ifndef WQ_DIAG_NO_STUB
+static unsigned wq_snapshot_calls;
+static int wq_snapshot_seen_pid;
+static int wq_snapshot_fail;
+int ui_wait_wq_diag_snapshot(int32_t pid,struct ui_wait_wq_diag_record *registration,
+    struct ui_wait_wq_diag_record *events,uint32_t max_events,struct ui_wait_wq_diag_stats *stats) {
+    ++wq_snapshot_calls;wq_snapshot_seen_pid=pid;
+    if(wq_snapshot_fail || pid<=0 || max_events<8)return -1;
+    memset(registration,0,sizeof(*registration));memset(events,0,sizeof(*events)*max_events);
+    memset(stats,0,sizeof(*stats));
+    registration->sequence=7;registration->ticks=0x123456789abcdef0ULL;registration->pid=pid;
+    registration->event=1;registration->error=0;registration->flags=3;registration->result=67;
+    registration->a=2;registration->b=0x30;registration->c=0x18;registration->d=0x4000;
+    for(unsigned i=0;i<8;++i) {
+        events[i].sequence=100+i;events[i].ticks=0x200000000ULL+i*100;
+        events[i].pid=pid;events[i].event=(i%9)+1;events[i].error=(int32_t)i;
+        events[i].flags=0x400+i;events[i].result=0x1000+i;
+        events[i].a=0xa000+i;events[i].b=0xb000+i;events[i].c=0xc000+i;events[i].d=0xd000+i;
+    }
+    stats->newest_sequence=107;stats->overwritten=2;stats->ring_dropped=3;
+    stats->registration_overflow=1;stats->ring_capacity=128;stats->registration_capacity=128;
+    return 8;
+}
+#endif
 char boot_process_rows[10][120];
 volatile uint32_t native_gpu_power_stage,ishtar_gpu_metal_stage,ishtar_gpu_runtime_status;
 char (*ishtar_gpu_boot_rows)[64];
@@ -17,8 +41,11 @@ void boot_process_start(void) {}
 void boot_process_snapshot(void) {if(view && view->lock)++format_while_locked;}
 void boot_ui_trace_snapshot(unsigned seconds) {(void)seconds;if(view && view->lock)++format_while_locked;}
 static void reset(void) {
-    free(view);view=NULL;binding=0;fake_ms=0;observe_enabled=1;
+    free(view);view=NULL;binding=0;fake_ms=0;observe_enabled=1;ui_wq_diag_enabled=0;
     allocation_failure=thread_failure=allocations=threads_created=format_while_locked=direct_mode=0;
+#ifndef WQ_DIAG_NO_STUB
+    wq_snapshot_calls=0;wq_snapshot_seen_pid=0;wq_snapshot_fail=0;
+#endif
 }
 static int anchor(uint8_t *pixels,uint64_t bytes,unsigned stride) {
     return boot_progress_pulse_anchor((uintptr_t)pixels,bytes,1440,3200,stride);
@@ -40,13 +67,17 @@ int main(void) {
     direct_mode=2;assert(!anchor(pixels,bytes,stride) && !view && !allocations);direct_mode=0;
     allocation_failure=1;assert(!anchor(pixels,bytes,stride) && !view && !binding);
     allocation_failure=0;thread_failure=1;assert(!anchor(pixels,bytes,stride) && !view && !binding);
-    thread_failure=0;assert(anchor(pixels,bytes,stride) && view && view->armed);
+    thread_failure=0;ui_wq_diag_enabled=1;assert(anchor(pixels,bytes,stride) && view && view->armed);
     unsigned created=threads_created;
     assert(anchor(pixels,bytes,stride) && threads_created==created);
     assert(!anchor(pixels+4,bytes-4,stride) && threads_created==created);
+    strcpy(boot_process_rows[2],"SpringBoard p71 n12 r0 w12");
+    strcpy(boot_ui_trace_rows[0],"STKS p71 pc=1234 lr=5678");
+    strcpy(native_adreno_client_text[0].name,"client");strcpy(native_adreno_client_text[0].text,"GPU client detail");
+    boot_process_passes=1;ui_rows(view,0);assert(strncmp(view->rows[35],"GPU ",4)==0);
     ui_tick(view);assert(!view->paints);
     fake_ms=9999;ui_tick(view);assert(!view->paints);
-    fake_ms=10000;
+    fake_ms=10000;++boot_process_passes;
     native_adreno_metal_diag.marks_total=20;
     for(unsigned i=0;i<16;++i)native_adreno_metal_diag.marks[i]=0x6800+i;
     strcpy(boot_process_rows[2],"SpringBoard p71 n12 r0 w12");
@@ -57,6 +88,24 @@ int main(void) {
     __atomic_store_n(&ishtar_gpu_boot_rows,test_gpu_rows,__ATOMIC_RELEASE);
     memset(ishtar_gpu_boot_rows[4],'G',64);
     ui_tick(view);assert(view->paints==1 && view->visible);
+#ifndef WQ_DIAG_NO_STUB
+    assert(strstr(view->rows[35],"WQ1 S p=71") && strstr(view->rows[36],"WQ1 REG p=71"));
+    assert(strstr(view->rows[37],"b=30") && wq_snapshot_seen_pid==71 && wq_snapshot_calls==2);
+    assert(strstr(view->rows[38],"s=66"));
+    for(unsigned i=35;i<=42;++i)assert(strlen(view->rows[i])<BP_COLS);
+    ui_rows(view,12000);assert(strstr(view->rows[38],"s=68"));
+    ui_rows(view,14000);assert(strstr(view->rows[38],"s=6a"));
+    ui_rows(view,16000);assert(strncmp(view->rows[35],"GPU ",4)==0);
+    unsigned calls=wq_snapshot_calls;ui_rows(view,23000);
+    assert(strstr(view->rows[35],"GPU ") && wq_snapshot_calls==calls);
+    boot_process_passes=3;ui_rows(view,24000);assert(strstr(view->rows[38],"s=64"));
+    wq_snapshot_fail=1;ui_rows(view,26000);assert(strstr(view->rows[42],"snapshot-error"));
+    wq_snapshot_fail=0;ui_rows(view,28000);assert(strstr(view->rows[42],"count=8"));
+    calls=wq_snapshot_calls;ui_rows(view,40001);
+    assert(strstr(view->rows[35],"pid=unavailable") && wq_snapshot_calls==calls);
+#else
+    assert(strstr(view->rows[35],"unavailable=hook-not-linked"));
+#endif
     assert(strstr(view->rows[43],"stage=3") && strstr(view->rows[43],"metal=2"));
     assert(strlen(view->rows[44])==strlen("GPU boot 4: ")+63);
     assert(strstr(view->rows[5],"6804") && strstr(view->rows[5],"6803"));
@@ -85,6 +134,6 @@ int main(void) {
     ui_tick(view);assert(view->paints==paints+2);
     assert(!format_while_locked);
     reset();free(allocation);
-    puts("PASS: actual observer disabled/failure paths, mapped bounds/padding, yield/retry, stalled transfer, real completion and resumed rendering");
+    puts("PASS: observer weak-hook fallback, SpringBoard PID filter/age guard, registration/event rows, 2s event-window rotation, restored GPU clients, bounded framebuffer and scanout yield");
     return 0;
 }
