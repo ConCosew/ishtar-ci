@@ -50,7 +50,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         repository: ConCosew/ishtar-device
-        ref: acf2c089800084f4734adf2a7b7274f485b65d7d
+        ref: 22ca2d04d825d30fb6936eaa0305e6101f8f5a1b
         token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
         path: device
         persist-credentials: 'false'
@@ -346,7 +346,7 @@ jobs:
 
         NOTES
 
-        gh release create "$TAG" --repo ConCosew/ishtar-device --target acf2c089800084f4734adf2a7b7274f485b65d7d --title "GPU runtime $TAG" --notes-file gpu-runtime-notes.md --prerelease --latest=false
+        gh release create "$TAG" --repo ConCosew/ishtar-device --target 22ca2d04d825d30fb6936eaa0305e6101f8f5a1b --title "GPU runtime $TAG" --notes-file gpu-runtime-notes.md --prerelease --latest=false
 
         gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json --repo ConCosew/ishtar-device --clobber
 
