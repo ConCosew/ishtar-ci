@@ -150,15 +150,56 @@ jobs:
     - name: Fetch pinned Mesa and metal2vulkan
       if: steps.gpu-addon-cache.outputs.cache-hit != 'true'
       working-directory: unixnu
-      run: "set -euo pipefail\npython3 - <<'PY'\nimport json, subprocess\nfrom pathlib import Path\nROOT = Path('.')\npins = json.loads((ROOT/'scripts/data/adreno-compiler-inputs.json').read_text())\ntr = json.loads((ROOT/'scripts/data/gpu-metal-vulkan-inputs.json').read_text())['translator']\ndef checkout(path, pin):\n    if not path.exists():\n        path.mkdir(parents=True)\n        subprocess.run(['git','init','-q',str(path)],check=True)\n        subprocess.run(['git','-C',str(path),'fetch','--depth=1',pin.get('mirror',pin['repository']),pin['commit']],check=True)\n        subprocess.run(['git','-C',str(path),'checkout','--detach','FETCH_HEAD'],check=True)\n        return True\n    got = subprocess.check_output(['git','-C',str(path),'rev-parse','HEAD'],text=True).strip()\n    if got != pin['commit']:\n        raise SystemExit(f'{path}: {got} != {pin[\"commit\"]}')\n    return False\nfresh = checkout(ROOT/'.cache/mesa-work', pins['mesa'])\nif fresh:\n    for patch in pins['patches']:\n\
-        \        subprocess.run(['git','-C',str((ROOT/'.cache/mesa-work').resolve()),'apply',str((ROOT/patch).resolve())],check=True)\ncheckout(ROOT/'.cache/gpu-reference/metal2vulkan', tr)\nprint('pinned Mesa and metal2vulkan ready')\nPY"
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import json, subprocess, time
+        from pathlib import Path
+        ROOT = Path('.')
+        pins = json.loads((ROOT / 'scripts/data/adreno-compiler-inputs.json').read_text())
+        tr = json.loads((ROOT / 'scripts/data/gpu-metal-vulkan-inputs.json').read_text())['translator']
+        def checkout(path, pin):
+            if not path.exists():
+                path.mkdir(parents=True)
+                subprocess.run(['git', 'init', '-q', str(path)], check=True)
+                url = pin.get('mirror', pin['repository'])
+                for attempt in range(1, 6):
+                    res = subprocess.run(['git', '-C', str(path), 'fetch', '--depth=1', url, pin['commit']])
+                    if res.returncode == 0:
+                        break
+                    if attempt == 5:
+                        raise subprocess.CalledProcessError(res.returncode, res.args)
+                    print(f'git fetch {url} failed (attempt {attempt}/5); retrying in 5s...')
+                    time.sleep(5)
+                subprocess.run(['git', '-C', str(path), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
+                return True
+            got = subprocess.check_output(['git', '-C', str(path), 'rev-parse', 'HEAD'], text=True).strip()
+            if got != pin['commit']:
+                raise SystemExit(f'{path}: {got} != {pin["commit"]}')
+            return False
+        fresh = checkout(ROOT / '.cache/mesa-work', pins['mesa'])
+        if fresh:
+            for patch in pins['patches']:
+                subprocess.run(['git', '-C', str((ROOT / '.cache/mesa-work').resolve()), 'apply', str((ROOT / patch).resolve())], check=True)
+        checkout(ROOT / '.cache/gpu-reference/metal2vulkan', tr)
+        print('pinned Mesa and metal2vulkan ready')
+        PY
     - name: Build iPhone-safe GPU userspace addon
       if: steps.gpu-addon-cache.outputs.cache-hit != 'true'
       working-directory: unixnu
       run: |
         set -euo pipefail
         for d in kits/AdrenoPM4 drivers/Adreno740 drivers/AdrenoMetal; do
-          git submodule update --init --depth 1 "$d"
+          for attempt in 1 2 3 4 5; do
+            if git submodule update --init --depth 1 "$d"; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              exit 1
+            fi
+            echo "git submodule update $d failed (attempt $attempt/5); retrying in 5s..."
+            sleep 5
+          done
         done
         python3 ../ishtar-ci/tools/patch-adreno-metal-iphone.py drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm
         python3 ../ishtar-ci/tools/harden-metal-bridge-objcopy.py .
