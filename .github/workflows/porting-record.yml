@@ -8,7 +8,7 @@ jobs:
     - uses: actions/checkout@v4
       with:
         repository: ConCosew/ishtar-device
-        ref: 5a74fd657ceabfce836279ab32e333f4fc446dde
+        ref: 32354f9b0b4a8f365c505400746d804c03e26a4e
         token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
         path: device
         fetch-depth: 0
@@ -24,7 +24,7 @@ jobs:
       with:
         python-version: '3.12'
     - name: Validate structure and changed areas
-      run: 'python3 tools/scripts/porting-record.py check --device device --base 0cee0fb7e200b2e5c9feb3571e85d8d63302c859
+      run: 'python3 tools/scripts/porting-record.py check --device device --base 5a74fd657ceabfce836279ab32e333f4fc446dde
 
         '
 'on':

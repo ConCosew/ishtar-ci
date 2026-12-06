@@ -1,4 +1,4 @@
-name: gpu-runtime-ui-gpu-bootstrap-build
+name: gpu-runtime-ui-hang-fix-build
 'on':
   workflow_dispatch:
     inputs:
@@ -15,7 +15,7 @@ name: gpu-runtime-ui-gpu-bootstrap-build
 permissions:
   contents: read
 concurrency:
-  group: gpu-runtime-ui-gpu-bootstrap-${{ github.ref }}
+  group: gpu-runtime-ui-hang-fix-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   checkpoint:
@@ -50,7 +50,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         repository: ConCosew/ishtar-device
-        ref: 5a74fd657ceabfce836279ab32e333f4fc446dde
+        ref: 32354f9b0b4a8f365c505400746d804c03e26a4e
         token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
         path: device
         persist-credentials: 'false'
@@ -143,20 +143,66 @@ jobs:
       working-directory: unixnu
       run: "set -euo pipefail\npython3 - <<'PY'\nimport json, subprocess\nfrom pathlib import Path\nROOT = Path('.')\npins = json.loads((ROOT/'scripts/data/adreno-compiler-inputs.json').read_text())\ntr = json.loads((ROOT/'scripts/data/gpu-metal-vulkan-inputs.json').read_text())['translator']\ndef checkout(path, pin):\n    if not path.exists():\n        path.mkdir(parents=True)\n        subprocess.run(['git','init','-q',str(path)],check=True)\n        subprocess.run(['git','-C',str(path),'fetch','--depth=1',pin.get('mirror',pin['repository']),pin['commit']],check=True)\n        subprocess.run(['git','-C',str(path),'checkout','--detach','FETCH_HEAD'],check=True)\n        return True\n    got = subprocess.check_output(['git','-C',str(path),'rev-parse','HEAD'],text=True).strip()\n    if got != pin['commit']:\n        raise SystemExit(f'{path}: {got} != {pin[\"commit\"]}')\n    return False\nfresh = checkout(ROOT/'.cache/mesa-work', pins['mesa'])\nif fresh:\n    for patch in pins['patches']:\n\
         \        subprocess.run(['git','-C',str((ROOT/'.cache/mesa-work').resolve()),'apply',str((ROOT/patch).resolve())],check=True)\ncheckout(ROOT/'.cache/gpu-reference/metal2vulkan', tr)\nprint('pinned Mesa and metal2vulkan ready')\nPY"
-    - name: Reuse verified GPU userspace addon
+    - name: Build iPhone-safe GPU userspace addon
       working-directory: unixnu
-      run: 'set -euo pipefail
-
-        python3 ../ishtar-ci/tools/fetch-touch-baseline-gpu.py --report ../p4-report/gpu-baseline.json
-
-        '
-    - name: Verify baseline GPU owner trust bundle
+      run: |
+        set -euo pipefail
+        for d in kits/AdrenoPM4 drivers/Adreno740 drivers/AdrenoMetal; do
+          git submodule update --init --depth 1 "$d"
+        done
+        python3 ../ishtar-ci/tools/patch-adreno-metal-iphone.py drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm
+        mkdir -p .cache/mesa-tools/bin
+        ln -sf "$(brew --prefix bison)/bin/bison" .cache/mesa-tools/bin/bison
+        python3 -m venv .cache/mesa-venv
+        .cache/mesa-venv/bin/python -m pip install -r scripts/requirements-adreno-compiler.txt
+        rm -rf build/mesa-tu-ios27 build/adreno-metal-plugin27 out/gpuaddon.bin
+        python3 scripts/build-turnip-darwin.py --target ios27
+        python3 scripts/build-adreno-metal-plugin.py --target ios27 --no-replay
+        mkdir -p out
+        ADRENO_PLUGIN_DIR=build/adreno-metal-plugin27 python3 scripts/make-gpu-addon.py --publish --no-daemon out/gpuaddon.bin
+        test -s out/gpuaddon.bin
+    - name: Build GPU owner trust bundle
       working-directory: unixnu
-      run: "set -euo pipefail\npython3 - <<'PY'\nimport hashlib, json\nfrom pathlib import Path\nbaseline = json.loads(Path('../p4-report/gpu-baseline.json').read_text())\nassert baseline['result'] == 'PASS' and baseline['run_id'] == 44502687562\nfor name, info in baseline['files'].items():\n    with (Path('out') / name).open('rb') as stream:\n        assert hashlib.file_digest(stream, 'sha256').hexdigest() == info['sha256']\nprint('GPU addon and owner trust reuse the exact verified 256 MiB baseline bytes')\nPY\n"
+      run: |
+        set -euo pipefail
+        ./unixnu ipsw fetch StaticTrustCache Cryptex1,SystemTrustCache Cryptex1,AppTrustCache -D ../device > ../p4-report/trust-paths.txt
+        python3 - <<'PYEOF'
+        import re, subprocess
+        from pathlib import Path
+        lines = Path('../p4-report/trust-paths.txt').read_text().splitlines()
+        trust = [l for l in lines if re.fullmatch(r'/[^ ]+\.(trustcache|im4p)', l)]
+        print('trust modules:', *trust, sep='\n  ')
+        if not trust:
+            raise SystemExit('no IPSW trust modules found')
+        subprocess.run(['python3', 'scripts/bundle-ipsw-trust.py', 'out/original-trust.bundle', *trust], check=True)
+        PYEOF
+        python3 - <<'PY'
+        import hashlib, json, subprocess
+        from pathlib import Path
+        t = json.loads(Path('build/adreno-metal-plugin27/trust.json').read_text())
+        hashes = [t['cdhash'], t['turnip_cdhash']]
+        if t.get('daemon_cdhash'):
+            hashes.append(t['daemon_cdhash'])
+        subprocess.run(['python3', 'scripts/trust-append-module.py', 'out/original-trust.bundle', 'out/owner-trust.bundle', *hashes], check=True)
+        addon = Path('out/gpuaddon.bin')
+        trust = Path('out/owner-trust.bundle')
+        report = {
+            'result': 'PASS',
+            'hardware_verified': False,
+            'ipad_quartzcore_patched': True,
+            'gpu_addon_bytes': addon.stat().st_size,
+            'gpu_addon_sha256': hashlib.file_digest(addon.open('rb'), 'sha256').hexdigest(),
+            'trust_cache_bytes': trust.stat().st_size,
+            'trust_cache_sha256': hashlib.file_digest(trust.open('rb'), 'sha256').hexdigest(),
+        }
+        Path('../p4-report/gpu-addon-report.json').write_text(json.dumps(report, indent=2) + '\n')
+        print(json.dumps(report, indent=2))
+        PY
+        test -s out/owner-trust.bundle
     - name: Stage offline GPU firmware and generated inputs
       working-directory: unixnu
       run: "set -euo pipefail\napi=\"https://api.github.com/repos/$OWNER/ishtar-device/releases/tags/rom-erofs-inputs-2026-11-12\"\ncurl -fsSL -H \"Authorization: Bearer $GH_PAT\" \"$api\" > ../gpu-fw-release.json\nfwid=$(python3 -c \"import json;print([a['id'] for a in json.load(open('../gpu-fw-release.json'))['assets'] if a['name']=='ishtar-gpu-firmware.tar.gz'][0])\")\ninid=$(python3 -c \"import json;print([a['id'] for a in json.load(open('../gpu-fw-release.json'))['assets'] if a['name']=='ishtar-gpu-build-inputs.tar.gz'][0])\")\nmkdir -p .cache/firmware/sheng-gpu .cache/ishtar\ncurl -fsSL -H \"Authorization: Bearer $GH_PAT\" -H \"Accept: application/octet-stream\"             \"https://api.github.com/repos/$OWNER/ishtar-device/releases/assets/$fwid\" -o ../ishtar-gpu-firmware.tar.gz\ncurl -fsSL -H \"Authorization: Bearer $GH_PAT\" -H \"Accept: application/octet-stream\"             \"https://api.github.com/repos/$OWNER/ishtar-device/releases/assets/$inid\" -o ../ishtar-gpu-build-inputs.tar.gz\n\
-        tar -xzf ../ishtar-gpu-firmware.tar.gz -C .cache/firmware/sheng-gpu\ntar -xzf ../ishtar-gpu-build-inputs.tar.gz -C .\ngit checkout -- scripts\nfind .cache/firmware/sheng-gpu -type f | sort\ntest -s .cache/firmware/sheng-gpu/qcom/gmu_gen70200.bin\ntest -s .cache/firmware/sheng-gpu/qcom/a740_sqe.fw\ntest -s .cache/firmware/sheng-gpu/qcom/sm8550/sheng/a740_zap.mbn\ntest -s .cache/ishtar/ishtar.dtb\ntest -s scripts/build-ishtar-gpu-inputs.py\ntest -s scripts/build-adreno740-kits.py\ntest -s kits/sheng/ShengGmuVotes.c\n# The gpu-runtime branch carries coherent gitlinks; do not overwrite them with old pins.\nfor d in kits/Sm8550Platform kits/AdrenoFirmware kits/AdrenoPM4 kits/ArmSmmu4K drivers/Adreno740 drivers/AdrenoMetal; do\n  git submodule update --init --depth 1 \"$d\"\ndone\ngit submodule status kits/Sm8550Platform drivers/Adreno740 drivers/AdrenoMetal kits/ArmSmmu4K\npython3 scripts/build-ishtar-gpu-inputs.py\nfind build/sheng-gmu build/sheng-gpu-smmu -type f | sort\n# unixnu.cli\
+        tar -xzf ../ishtar-gpu-firmware.tar.gz -C .cache/firmware/sheng-gpu\ntar -xzf ../ishtar-gpu-build-inputs.tar.gz -C .\ngit checkout -- scripts\nfind .cache/firmware/sheng-gpu -type f | sort\ntest -s .cache/firmware/sheng-gpu/qcom/gmu_gen70200.bin\ntest -s .cache/firmware/sheng-gpu/qcom/a740_sqe.fw\ntest -s .cache/firmware/sheng-gpu/qcom/sm8550/sheng/a740_zap.mbn\ntest -s .cache/ishtar/ishtar.dtb\ntest -s scripts/build-ishtar-gpu-inputs.py\ntest -s scripts/build-adreno740-kits.py\ntest -s kits/sheng/ShengGmuVotes.c\n# The gpu-runtime branch carries coherent gitlinks; do not overwrite them with old pins.\nfor d in kits/Sm8550Platform kits/AdrenoFirmware kits/AdrenoPM4 kits/ArmSmmu4K drivers/Adreno740; do\n  git submodule update --init --depth 1 \"$d\"\ndone\ngit submodule status kits/Sm8550Platform drivers/Adreno740 drivers/AdrenoMetal kits/ArmSmmu4K\npython3 scripts/build-ishtar-gpu-inputs.py\nfind build/sheng-gmu build/sheng-gpu-smmu -type f | sort\n# unixnu.cli\
         \ assembles a separate staged tree and copies scripts there, but it does not\n# copy ignored cache/build inputs. Pre-seed the exact tree used by this board profile.\ntree=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/tree\nmkdir -p \"$tree/kits\" \"$tree/build/sheng-gmu\" \"$tree/build/sheng-gpu-smmu\"             \"$tree/.cache/ishtar\" \"$tree/.cache/adreno-source\" \"$tree/.cache/linux-dts\"             \"$tree/.cache/firmware/sheng-gpu/qcom\" \"$tree/.cache/firmware/sheng-gpu/qcom/sm8550/sheng\"\ncp build/sheng-gmu/*.h \"$tree/build/sheng-gmu/\"\ncp build/sheng-gpu-smmu/*.h \"$tree/build/sheng-gpu-smmu/\"\ncp .cache/ishtar/ishtar.dtb \"$tree/.cache/ishtar/ishtar.dtb\"\ncp -a .cache/adreno-source/. \"$tree/.cache/adreno-source/\"\ncp -a .cache/linux-dts/. \"$tree/.cache/linux-dts/\"\ncp -a .cache/firmware/sheng-gpu/. \"$tree/.cache/firmware/sheng-gpu/\"\nmkdir -p \"$tree/kits/sheng\"\ncp kits/sheng/ShengGmuVotes.c \"$tree/kits/sheng/ShengGmuVotes.c\"\ncp kits/sheng/audit-adreno-platform.py\
         \ \"$tree/kits/sheng/audit-adreno-platform.py\"\ntest -s \"$tree/build/sheng-gmu/ShengGmuSource.h\"\ntest -s \"$tree/kits/sheng/ShengGmuVotes.c\"\ntest -s \"$tree/.cache/firmware/sheng-gpu/qcom/sm8550/sheng/a740_zap.mbn\"\n"
     - name: Reuse exact tested Data seed and UUID
@@ -275,6 +321,13 @@ jobs:
       run: 'python3 ../ishtar-ci/tools/check-gpu-bootstrap.py --module-dir kits/XnuPrelink --kernel out/ishtar/ios-27.0.1-24A446/ishtar_ios27/kernel/kernel.macho --tree out/ishtar/ios-27.0.1-24A446/ishtar_ios27/tree --report ../p4-report/gpu-bootstrap.json
 
         '
+    - name: Verify emitted AppleKeyStoreState, SM8550/iPhone fixes, and iPhone-safe gpuaddon
+      working-directory: unixnu
+      run: 'set -euo pipefail
+
+        python3 ../ishtar-ci/tools/check-ui-hang-fix.py --module-dir kits/XnuPrelink --kernel out/ishtar/ios-27.0.1-24A446/ishtar_ios27/kernel/kernel.macho --addon out/gpuaddon.bin --report ../p4-report/ui-hang-fix.json
+
+        '
     - name: Kernel bootstrap failure diagnostics
       if: ${{ failure() }}
       working-directory: unixnu
@@ -288,11 +341,18 @@ jobs:
       working-directory: unixnu
       run: "set -uo pipefail\nTC=build/original-static-system-trust/original-static-system.bundle\nSEED=$(sed 's/^DATA_SEED=//' ../p4-report/data-seed.path)\ntest -s \"$SEED\" || { echo \"FATAL: Data seed missing for payload: $SEED\"; exit 1; }\n./unixnu build payload -D ../device --owner-trust-cache out/owner-trust.bundle --gpu-addon out/gpuaddon.bin --data-ramdisk \"$SEED\" --unique-chip-id \"$UNIXNU_UNIQUE_CHIP_ID\" --kernel-arg sheng-gpu-addon=1 2>&1 | tee -a ../p4-report/build.log\nP=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/payload/payload.json\ntest -f \"$P\" || { echo \"payload.json MISSING\"; exit 1; }\necho \"== kernel arg safety ==\" | tee ../p4-report/safety.txt\nfor bad in sheng-data-persist sheng-data-reset native-ufs-root native-source-storage; do\n  if grep -q \"$bad\" \"$P\"; then echo \"UNSAFE $bad present\" | tee -a ../p4-report/safety.txt; else echo \"SAFE $bad absent\" | tee -a ../p4-report/safety.txt; fi\ndone\nif [ \"gpu-runtime\" = \"safe-checkpoint\" ]; then\n  !\
         \ grep -q -E 'sheng-data-persist|sheng-data-reset|native-ufs-root|native-source-storage' \"$P\"\nelse\n  echo \"dual-boot/persistent root: root-write args are expected on gpu-runtime\"\nfi\n"
+    - name: Add CPU-GOP fallback boot entry
+      working-directory: unixnu
+      run: 'set -euo pipefail
+
+        python3 ../ishtar-ci/tools/add-cpu-fallback-entry.py --payload-dir out/ishtar/ios-27.0.1-24A446/ishtar_ios27/payload
+
+        '
     - name: Verify GPU startup final payload and unchanged seed
       working-directory: unixnu
       run: 'set -euo pipefail
 
-        python3 ../ishtar-ci/tools/check-aligned-payload.py --payload-dir out/ishtar/ios-27.0.1-24A446/ishtar_ios27/payload --baseline-report ../p4-report/data-baseline.json --source-setup out/ishtar/ios-27.0.1-24A446/ishtar_ios27/data-seed/baseline-data-setup.json
+        python3 ../ishtar-ci/tools/check-aligned-payload.py --payload-dir out/ishtar/ios-27.0.1-24A446/ishtar_ios27/payload --baseline-report ../p4-report/data-baseline.json --source-setup out/ishtar/ios-27.0.1-24A446/ishtar_ios27/data-seed/baseline-data-setup.json --gpu-addon-report ../p4-report/gpu-addon-report.json
 
         '
     - name: Reuse tested firmware and pack observer ramdisk
@@ -307,7 +367,7 @@ jobs:
       working-directory: unixnu
       env:
         GH_TOKEN: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
-        TAG: gpu-runtime-ui-gpu-bootstrap-${{ github.run_id }}
+        TAG: gpu-runtime-ui-hang-fix-${{ github.run_id }}
       run: 'set -euo pipefail
 
         B=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/boot/boot.img
@@ -322,42 +382,42 @@ jobs:
 
         ( cd out && shasum -a 256 gpuaddon.bin owner-trust.bundle ) > gpu-runtime-sha256.txt
 
-        shasum -a 256 "$B" "$K" "$P" ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json >> gpu-runtime-sha256.txt
+        shasum -a 256 "$B" "$K" "$P" ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/ui-hang-fix.json ../p4-report/gpu-addon-report.json >> gpu-runtime-sha256.txt
 
         cat > gpu-runtime-notes.md <<''NOTES''
 
-        ishtar GPU startup integration, iOS 27.0.1 24A446 / D94AP.
+        ishtar UI hang fix release, iOS 27.0.1 24A446 / D94AP.
 
-        The kernel now connects the formerly unlinked SM8550 startup path to IOBSD.
+        Links AppleKeyStoreState (sheng-aks=1 sheng-aks-sls=3), enables 8-core SMP
 
-        GMU addresses come from the pinned ishtar vendor DTB. Metal publication requires
+        (sheng-smp=1 armcpu-spi-ipi=1 armcpu-self-ipi=1), enables sheng-lite=1 +
 
-        real power, SMMU, HFI, CP fence, PAS authentication and secure-mode completion.
+        sheng-disable-watchdogd=1 + sheng-no-lc=1, disables iPhone fairplayd.H2,
 
-        The continuing page reports GPU startup stages alongside liveactivitiesd/chronod.
+        fixes AGXMetalG17P.bundle addon visibility, strips hardcoded iPad17,3 QuartzCore
 
-        Same RTC/touch fixes, exact 256 MiB seed/UUID and GPU addon/trust as the baseline.
+        addresses from NativeAdrenoMetal, removes diagnostic overlay boot-args from
 
-        No Data reset, CPU/IPI self-test, dynamic GPU clock experiment or Setup fallback.
+        default xnu, and provides a CPU-GOP fallback entry (xnu-cpu).
 
-        Firmware, BootShim and live DTB reuse the tested baseline bytes.
+        Same RTC/touch/APFS/VFS fixes, exact 256 MiB seed/UUID and firmware/BootShim/DTB.
 
-        Temporary fastboot boot. Normal UI and hardware execution remain unverified.
+        Temporary fastboot boot. Hardware execution remains unverified.
 
         NOTES
 
-        gh release create "$TAG" --repo ConCosew/ishtar-device --target 5a74fd657ceabfce836279ab32e333f4fc446dde --title "GPU runtime $TAG" --notes-file gpu-runtime-notes.md --prerelease --latest=false
+        gh release create "$TAG" --repo ConCosew/ishtar-device --target 32354f9b0b4a8f365c505400746d804c03e26a4e --title "UI hang fix $TAG" --notes-file gpu-runtime-notes.md --prerelease --latest=false
 
-        gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json --repo ConCosew/ishtar-device --clobber
+        gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/ui-hang-fix.json ../p4-report/gpu-addon-report.json --repo ConCosew/ishtar-device --clobber
 
-        echo "published GPU runtime release $TAG"
+        echo "published UI hang fix release $TAG"
 
         '
     - name: Preserve touch build diagnostics
       if: ${{ always() }}
       uses: actions/upload-artifact@v4
       with:
-        name: gpu-runtime-ui-gpu-bootstrap-${{ github.run_id }}
+        name: gpu-runtime-ui-hang-fix-${{ github.run_id }}
         retention-days: 3
         if-no-files-found: ignore
         path: 'unixnu/out/ishtar/ios-27.0.1-24A446/ishtar_ios27/kernel/kernel.macho
