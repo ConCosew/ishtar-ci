@@ -1,4 +1,4 @@
-name: ui-wait-rbs-request-static
+name: ui-pthread-abi-static
 'on':
   workflow_dispatch:
     inputs:
@@ -12,7 +12,7 @@ name: ui-wait-rbs-request-static
 permissions:
   contents: read
 concurrency:
-  group: ui-wait-rbs-request-static-${{ github.ref }}
+  group: ui-pthread-abi-static-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   symbols:
@@ -42,12 +42,12 @@ jobs:
         python-version: '3.13'
     - name: Install existing pinned ipsw tool
       run: python3 ishtar-ci/tools/install-ipsw-pinned.py
-    - name: Read original RBS method selector and exact pointer chains
-      run: python3 ishtar-ci/tools/symbolicate-ui-wait.py --core unixnu --out symbol-report
+    - name: Read original pthread registration and worker entry code
+      run: python3 ishtar-ci/tools/collect-pthread-abi.py --core unixnu --out symbol-report
     - name: Retain bounded evidence
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: ui-wait-symbols-${{ github.run_id }}
+        name: ui-pthread-abi-${{ github.run_id }}
         path: symbol-report/*.json
         if-no-files-found: error
