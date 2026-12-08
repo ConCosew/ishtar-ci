@@ -1,0 +1,30 @@
+--- a/drivers/GopFramebuffer/NativeGOPPresenter.cpp
++++ b/drivers/GopFramebuffer/NativeGOPPresenter.cpp
+@@ -194,7 +194,26 @@
+     memory->release();
+     IOLockLock(gate);
+     if(!map || !map->getVirtualAddress() || !swap.offered || swap.sequence!=sequence) {
+-        IOLockUnlock(gate);OSSafeReleaseNULL(map);__atomic_fetch_add(&native_gop_gpu_failures,1,__ATOMIC_RELAXED);return kIOReturnNoMemory;
++        // A failed import must retire this offered hand-off before returning. Leaving
++        // swap.offered/delivered set makes every later offer fail and leaves the
++        // corresponding legacy swap waiting until its five-second cancellation.
++        // The map was built without the gate held, so close/stop may have already
++        // consumed this offer (or another sequence may now be active). Only retire
++        // the exact sequence owned by this wait, never a newer swap.
++        const bool ownsOffer=swap.offered && swap.sequence==sequence;
++        if(ownsOffer) {
++            auto failed=swap;
++            swap={};
++            IOLockUnlock(gate);
++            OSSafeReleaseNULL(map);
++            if(failed.memory)failed.memory->release();
++            __atomic_fetch_add(&native_gop_gpu_failures,1,__ATOMIC_RELAXED);
++            native_legacy_gpu_complete(failed.display,kIOReturnNoMemory);
++        } else {
++            IOLockUnlock(gate);
++            OSSafeReleaseNULL(map);
++        }
++        return kIOReturnNoMemory;
+     }
+     swap.map=map;
+     out->sequence=sequence;out->address=map->getVirtualAddress();out->bytes=map->getLength();out->stride=stride;
