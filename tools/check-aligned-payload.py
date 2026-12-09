@@ -8,11 +8,11 @@ import subprocess
 import tempfile
 import tomllib
 
-SEED_MIB = 2048   # the Data seed is grown to this size; its hashes come from the baseline report
+SEED_MIB = 2048   # Data seed is grown to this size; hashes come from the baseline report
 GPU = '21d601e84157d8cb935430ac9c9a998a1ec58179ea392142135e39cc21d3081a'
 TRUST = '7aa6455edeabb74f753301a721af51eb2800e026227414bd31e70cffbabe0cef'
 SETUP = '143ac4dbe6141f523a9a1e4a192dce696cb2833aef16eb98c8ad50ce3f1fa2df'
-BASE_ARGS = ['-v', 'serial=3', 'debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'sheng-data-persist=2', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'sheng-fb-gpu=1', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'sheng-aks=1', 'ishtar-touch=1', 'ishtar-ui-observe=1', 'ui-wq-diag=1', 'boot-ui-trace=1', 'boot-ui-focus2=SpringBoard', 'boot-ui-focus3=liveactivitiesd', 'boot-ui-focus4=chronod', 'build-tag=ui-wqdiag-01', 'ishtar-gpu-start=1', 'gpu-metal=1', 'sheng-gpu-addon=1']
+BASE_ARGS = ['-v', 'serial=3', 'debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'sheng-data-persist=2', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'sheng-fb-gpu=1', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'sheng-aks=1', 'ishtar-touch=1', 'ishtar-ui-observe=1', 'ui-wq-diag=1', 'boot-ui-trace=1', 'boot-ui-focus2=SpringBoard', 'boot-ui-focus3=liveactivitiesd', 'boot-ui-focus4=chronod', 'build-tag=ui-wqdiag-01', 'ishtar-gpu-start=1', 'gpu-metal=1', 'sheng-log=1', 'sheng-diag-export=240', 'sheng-autoreset=300', 'sheng-gpu-addon=1']
 
 
 def sha(path):
