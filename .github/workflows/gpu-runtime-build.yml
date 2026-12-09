@@ -204,13 +204,19 @@ jobs:
     - name: Apply verified GOP map-failure fix
       working-directory: unixnu
       run: 'set -euo pipefail
+
         python3 ../ishtar-ci/tools/apply-gop-map-failure-fix.py --root . --patch ../ishtar-ci/tools/gop-presenter-map-failure-relative.patch | tee -a ../p4-report/build.log
+
+        test "$(shasum -a 256 drivers/GopFramebuffer/NativeGOPPresenter.cpp | cut -d" " -f1)" = 36e7d12e6de913fe571b525a86a0dd6332291f473940a310367c99563f413dc5
 
         '
     - name: Add display kick counters and release cancelled swaps
       working-directory: unixnu
       run: 'set -euo pipefail
+
         python3 ../ishtar-ci/tools/apply-display-kick-counters.py --root . | tee -a ../p4-report/build.log
+
+        test "$(shasum -a 256 drivers/GopFramebuffer/NativeLegacyDisplay.cpp | cut -d" " -f1)" = 9410f82500d863e123b8a54a717581de804d89d9311e1b03a424ed91cbfacf60
 
         '
     - name: Build kernel
