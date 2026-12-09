@@ -11,7 +11,7 @@ import urllib.request
 
 RUN = 44502687562
 TAG = f'gpu-runtime-{RUN}'
-SOURCE_COMMIT = '0a03cb6d39f582cd3a527c06eeb6b42b3ba8f02c'
+SOURCE_COMMIT = 'e1f2642ab1c6ee204eea58754993640990afc747'
 DEVICE_COMMIT = '7f8aae4f4abddb056e73b2e5c6e08f9a6f4e45d9'
 API = 'https://api.github.com/repos/ConCosew/ishtar-device'
 DIGESTS = {
@@ -51,7 +51,7 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     actual = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
-    assert actual == SOURCE_COMMIT, 'GPU input reuse requires the unchanged pinned UniXNU source and gitlinks'
+    assert actual == SOURCE_COMMIT, 'GPU input reuse requires the exact GMU OPP source commit'
     assert metadata('')['private'] is True
     release = metadata('/releases/tags/' + TAG)
     assert release['tag_name'] == TAG and release['prerelease'] and not release['draft']
