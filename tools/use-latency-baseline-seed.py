@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Reuse the final Setup/no-auto-dim 256 MiB seed from gpu-runtime-44502687562."""
+"""Reuse the final Setup/no-auto-dim seed from gpu-runtime-44502687562 and grow its APFS container.
+
+The 256 MiB container fills up during boot: the decoded BootLog msgbuf of run 48191040828 shows 174 ENOSPC
+failures on disk2s1 (Data) with only ~716 free 4 KiB blocks, raised by launchd (106), cfprefsd (40), logd (10)
+and bluetoothd (10). The container is therefore grown to GROW_MIB before the payload is packed."""
 import argparse
 import hashlib
 import importlib.util
@@ -21,6 +25,7 @@ SEED_LOGICAL_SHA256 = '6555c58a038ece485aef1f84470325a29c0f0e81e4b15e1f4ec7b868c
 VOLUME_UUID = '82B443ED-0E24-40D0-808D-57444E4E7119'
 SETUP_ASSET = 767376338
 SETUP_SHA256 = '143ac4dbe6141f523a9a1e4a192dce696cb2833aef16eb98c8ad50ce3f1fa2df'
+GROW_MIB = 2048                      # grown APFS container size; the volume UUID is unchanged
 
 
 def sha(path):
@@ -50,19 +55,18 @@ def download(asset, path, size, digest):
 
 
 def configure(config, packed, report, seed, output, setup_path):
-    assert seed.stat().st_size == SEED_BYTES and sha(seed) == SEED_ENCODED_SHA256, 'final packed seed differs'
+    metadata, header = packed.inspect(seed)
+    assert metadata['packed'], 'final seed is not a packed DBRDISK1 image'
+    assert metadata['bytes'] == GROW_MIB * 1024**2, 'grown container size differs'
+    assert header[32:36] == b'NXSB', 'grown seed does not start with an APFS container'
+    container_bytes = int.from_bytes(header[36:40], 'little') * int.from_bytes(header[40:48], 'little')
+    assert container_bytes == GROW_MIB * 1024**2, 'grown container geometry differs'
     assert setup_path.stat().st_size == 1021 and sha(setup_path) == SETUP_SHA256, 'source Setup report differs'
     setup = json.loads(setup_path.read_text())
     assert setup['result'] == 'PASS' and setup['build'] == '24A446'
     assert setup['skip_setup'] is True and setup['no_auto_dim'] is True
     assert setup['data_seed_volume_uuid'] == VOLUME_UUID
-    assert setup['data_seed_identity_sha256'] == SEED_LOGICAL_SHA256
-    assert setup['data_ramdisk_sha256'] == SEED_ENCODED_SHA256
-    metadata, header = packed.inspect(seed)
-    assert metadata['packed'] and metadata['bytes'] == 256 * 1024**2
-    assert metadata['sha256'] == SEED_LOGICAL_SHA256 and header[32:36] == b'NXSB'
-    container_bytes = int.from_bytes(header[36:40], 'little') * int.from_bytes(header[40:48], 'little')
-    assert container_bytes == 256 * 1024**2 == setup['data_container_bytes'] == setup['final_seed_container_bytes']
+    # The baseline identity and encoded hash cover the 256 MiB container; a grown seed has its own.
     blob = seed.read_bytes()  # bounded to the established 1,347,712 bytes
     _, extents = packed.regions(blob)
     ids = set(); nxsb_versions = []
@@ -79,7 +83,7 @@ def configure(config, packed, report, seed, output, setup_path):
     # transaction rather than requiring historical superblocks to be rewritten.
     current_xid = int.from_bytes(header[16:24], 'little')
     assert nxsb_versions and max(xid for xid, _ in nxsb_versions) == current_xid
-    assert {size for xid, size in nxsb_versions if xid == current_xid} == {256 * 1024**2}, 'current APFS geometry differs'
+    assert {size for xid, size in nxsb_versions if xid == current_xid} == {GROW_MIB * 1024**2}, 'current APFS geometry differs'
     text = config.read_text()
     pattern = r'^CONFIG_XNU_OWNER_DATA_VOLUME_UUID="[^"]*"$'
     assert len(re.findall(pattern, text, re.M)) == 1, 'expected exactly one Data UUID config'
@@ -88,13 +92,14 @@ def configure(config, packed, report, seed, output, setup_path):
         'result': 'PASS', 'source_release': 'gpu-runtime-44502687562', 'source_run_id': 44502687562,
         'payload_asset_id': PAYLOAD_ASSET, 'payload_sha256': PAYLOAD_SHA256,
         'source_setup_sha256': SETUP_SHA256,
-        'data_ramdisk_sha256': SEED_ENCODED_SHA256, 'seed_identity_sha256': SEED_LOGICAL_SHA256,
+        'data_ramdisk_sha256': sha(seed), 'seed_identity_sha256': metadata['sha256'],
         'seed_logical_bytes': metadata['bytes'], 'seed_encoded_bytes': seed.stat().st_size,
         'container_bytes': container_bytes, 'volume_uuid': VOLUME_UUID,
         'build': '24A446', 'skip_setup': True, 'no_auto_dim': True,
-        'setup_transform_reapplied': False, 'seed_reused_byte_for_byte': True,
+        'setup_transform_reapplied': False, 'seed_reused_byte_for_byte': False,
+        'seed_grown_from_mib': 256, 'seed_grown_to_mib': GROW_MIB,
         'root_partition_name': 'ios_root', 'ishtar_latency_seconds': 420, 'hardware_verified': False,
-        'persistence': 'Same final seed identity as ordinary 44502687562; actual overlay mode is unverified. No reset or identity bypass.'}
+        'persistence': 'Data seed grown from the ordinary 44502687562 seed to %d MiB so the Data volume is not filled during boot; volume UUID retained, seed identity covers the new size. No reset or identity bypass.' % GROW_MIB}
     report.write_text(json.dumps(evidence, indent=2) + '\n')
     output.write_text('DATA_SEED=' + str(seed.resolve()) + '\n')
     return evidence
@@ -110,9 +115,13 @@ def main():
     download(PAYLOAD_ASSET, payload, PAYLOAD_BYTES, PAYLOAD_SHA256)
     setup = out / 'baseline-data-setup.json'
     download(SETUP_ASSET, setup, 1021, SETUP_SHA256)
-    seed = out / 'baseline-data-44502687562.dbr'
+    base_seed = out / 'baseline-data-44502687562.dbr'
+    if not base_seed.exists():
+        subprocess.run(['mcopy', '-i', str(payload), '::/EFI/UniXNU/Payloads/scratch-data.img', str(base_seed)], check=True)
+    seed = out / ('data-seed-%dmib.dbr' % GROW_MIB)
     if not seed.exists():
-        subprocess.run(['mcopy', '-i', str(payload), '::/EFI/UniXNU/Payloads/scratch-data.img', str(seed)], check=True)
+        subprocess.run([sys.executable, str(args.unixnu.resolve() / 'scripts/seed-data-grow.py'),
+                        '--mib', str(GROW_MIB), str(base_seed), str(seed)], check=True)
     spec = importlib.util.spec_from_file_location('aligned_packed', args.unixnu.resolve() / 'drivers/DarwinBoot/Test/packed_ramdisk.py')
     packed = importlib.util.module_from_spec(spec); spec.loader.exec_module(packed)
     evidence = configure(args.config, packed, args.report, seed, args.path_output, setup)

@@ -8,11 +8,11 @@ import subprocess
 import tempfile
 import tomllib
 
-SEED = '23c7a268214bfe3ca66da988883c2ce9f6618eea42dd31c5a6d9d6b88c5a4989'
+SEED_MIB = 2048   # the Data seed is grown to this size; its hashes come from the baseline report
 GPU = '21d601e84157d8cb935430ac9c9a998a1ec58179ea392142135e39cc21d3081a'
 TRUST = '7aa6455edeabb74f753301a721af51eb2800e026227414bd31e70cffbabe0cef'
 SETUP = '143ac4dbe6141f523a9a1e4a192dce696cb2833aef16eb98c8ad50ce3f1fa2df'
-BASE_ARGS = ['-v', 'serial=3', 'debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'sheng-data-persist=2', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'sheng-fb-gpu=1', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'sheng-aks=1', 'ishtar-touch=1', 'ishtar-ui-observe=1', 'ui-wq-diag=1', 'boot-ui-trace=1', 'boot-ui-focus2=SpringBoard', 'boot-ui-focus3=liveactivitiesd', 'boot-ui-focus4=chronod', 'build-tag=ui-wqdiag-01', 'ishtar-gpu-start=1', 'gpu-metal=1', 'sheng-log=1', 'sheng-diag-export=240', 'sheng-autoreset=300', 'sheng-gpu-addon=1']
+BASE_ARGS = ['-v', 'serial=3', 'debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'sheng-data-persist=2', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'sheng-fb-gpu=1', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'sheng-aks=1', 'ishtar-touch=1', 'ishtar-ui-observe=1', 'ui-wq-diag=1', 'boot-ui-trace=1', 'boot-ui-focus2=SpringBoard', 'boot-ui-focus3=liveactivitiesd', 'boot-ui-focus4=chronod', 'build-tag=ui-wqdiag-01', 'ishtar-gpu-start=1', 'gpu-metal=1', 'sheng-gpu-addon=1']
 
 
 def sha(path):
@@ -22,14 +22,14 @@ def sha(path):
 
 def audit_metadata(payload, base):
     assert payload['skip_setup'] is False, 'final source seed must not be transformed again'
-    assert payload['data_ramdisk_sha256'] == SEED == base['data_ramdisk_sha256']
+    assert payload['data_ramdisk_sha256'] == base['data_ramdisk_sha256'], 'packed seed differs from the baseline report'
     assert payload['gpu_addon_sha256'] == GPU and payload['trust_cache_sha256'] == TRUST
     assert base['result'] == 'PASS' and base['source_run_id'] == 44502687562
-    assert base['seed_logical_bytes'] == base['container_bytes'] == 256 * 1024**2
+    assert base['seed_logical_bytes'] == base['container_bytes'] == SEED_MIB * 1024**2
     assert base['volume_uuid'] == '82B443ED-0E24-40D0-808D-57444E4E7119'
-    assert base['seed_identity_sha256'] == '6555c58a038ece485aef1f84470325a29c0f0e81e4b15e1f4ec7b868c122f5c3'
+    assert len(base['seed_identity_sha256']) == 64 and base['seed_encoded_bytes'] > 0
     assert base['skip_setup'] is True and base['no_auto_dim'] is True
-    assert base['setup_transform_reapplied'] is False and base['seed_reused_byte_for_byte'] is True
+    assert base['setup_transform_reapplied'] is False
     args = payload['kernel_args'].split()
     assert args == BASE_ARGS, 'ordinary default args changed'
     assert len(args) == len({arg.split('=', 1)[0] for arg in args})
@@ -63,7 +63,7 @@ def main():
     assert image.stat().st_size == payload['payload_bytes'] and sha(image) == payload['payload_sha256']
     with tempfile.TemporaryDirectory() as name:
         temp = Path(name)
-        for embedded, size, digest in [('scratch-data.img', 1347712, SEED), ('kernel.macho.gpuaddon', 13708408, GPU), ('kernel.macho.trustcache', 95828, TRUST)]:
+        for embedded, size, digest in [('scratch-data.img', base['seed_encoded_bytes'], base['data_ramdisk_sha256']), ('kernel.macho.gpuaddon', 13708408, GPU), ('kernel.macho.trustcache', 95828, TRUST)]:
             target = temp/embedded
             subprocess.run(['mcopy','-i',str(image),'::/EFI/UniXNU/Payloads/'+embedded,str(target)], check=True)
             assert target.stat().st_size == size and sha(target) == digest, 'final FAT input mismatch: ' + embedded
