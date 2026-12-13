@@ -11,7 +11,7 @@ import urllib.request
 
 RUN = 44502687562
 TAG = f'gpu-runtime-{RUN}'
-SOURCE_COMMIT = 'd4c69256b540c75f4b416c6f190d8bab9412b4a7'
+SOURCE_COMMIT = 'aa2a5edd11132e74bbede33edd87a0d6fd34c501'
 DEVICE_COMMIT = '7f8aae4f4abddb056e73b2e5c6e08f9a6f4e45d9'
 API = 'https://api.github.com/repos/ConCosew/ishtar-device'
 DIGESTS = {
