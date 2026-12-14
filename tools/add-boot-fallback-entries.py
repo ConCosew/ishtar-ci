@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add xnu-diag (UFS log + diag export) and xnu-cpu (CPU GOP fallback) entries alongside default xnu."""
+"""Add xnu-baseband (ishtar-baseband=1), xnu-diag (UFS log), and xnu-cpu (CPU GOP fallback) entries alongside default xnu."""
 import argparse
 import hashlib
 import json
@@ -35,16 +35,25 @@ def main():
         assert [e['id'] for e in entries] == ['xnu', 'reset', 'shutdown'], entries
         xnu = entries[0]
         base_tokens = xnu['args'].split()
+        bb_args = ' '.join(base_tokens + ['ishtar-baseband=1'])
+        assert len(bb_args) < 1000
         diag_tokens = list(base_tokens)
         for extra in DIAG_EXTRA_ARGS:
             key = extra.split('=', 1)[0]
             if not any(t.split('=', 1)[0] == key for t in diag_tokens):
                 diag_tokens.append(extra)
         diag_args = ' '.join(diag_tokens)
-        assert len(diag_args) < 1000, f'xnu-diag args exceed 1000 bytes: {len(diag_args)}'
+        assert len(diag_args) < 1000
         cpu_args = ' '.join(tok for tok in base_tokens if tok not in GPU_ONLY_ARGS)
 
         additions = (
+            '\n[[entry]]\n'
+            'id = "xnu-baseband"\n'
+            'title = "iOS 27 (Baseband bring-up)"\n'
+            'type = "xnu"\n'
+            f'path = {json.dumps(xnu["path"])}\n'
+            f'args = {json.dumps(bb_args)}\n'
+            f'initrd = {json.dumps(xnu["initrd"])}\n'
             '\n[[entry]]\n'
             'id = "xnu-diag"\n'
             'title = "iOS 27 (Diagnostic log)"\n'
@@ -68,7 +77,7 @@ def main():
     meta['payload_bytes'] = image.stat().st_size
     meta['payload_sha256'] = sha(image)
     meta_path.write_text(json.dumps(meta, indent=2) + '\n', encoding='utf-8')
-    print('Added xnu-diag and xnu-cpu fallback entries; updated payload sha256', meta['payload_sha256'])
+    print('Added xnu-baseband, xnu-diag, xnu-cpu entries; updated payload sha256', meta['payload_sha256'])
 
 
 if __name__ == '__main__':

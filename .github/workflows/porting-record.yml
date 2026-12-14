@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: d4941ed69f0395135608a3066dc04894676de807
+          ref: 66052142c3e44794ad87b18ea986ac6e94a9f2bb
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           fetch-depth: 0
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-unixnu
-          ref: 99a97f28523efbf63416c375dc961094a37cf93b
+          ref: 3baeb6b46f84662506c4962e9e3b7772240ff9c2
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: tools
           persist-credentials: false
