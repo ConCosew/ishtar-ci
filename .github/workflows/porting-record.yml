@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-unixnu
-          ref: f43cf4d6b94af7315bef2d047afb8647b92cfcce
+          ref: d8dfe54fea86953f9094c0542ebec3ad5ca05db5
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: tools
           persist-credentials: false
