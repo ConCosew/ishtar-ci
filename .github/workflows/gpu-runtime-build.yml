@@ -1,4 +1,4 @@
-name: ishtar-fastboot-fix-build
+name: ishtar-sched-fix-build
 on:
   workflow_dispatch:
     inputs:
@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ishtar-fastboot-fix-${{ github.ref }}
+  group: ishtar-sched-fix-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   checkpoint:
@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-unixnu
-          ref: 99a97f28523efbf63416c375dc961094a37cf93b
+          ref: 1e44373bd6409fbb6b7006a6fd6c848d45fc6f54
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: unixnu
           fetch-depth: 0
@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: d4941ed69f0395135608a3066dc04894676de807
+          ref: 8d5cc9132eb6c64d32d6effa27b554b074fe9ec3
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -81,6 +81,9 @@ jobs:
       - name: Regress GPU readiness gates
         run: |
           python3 ishtar-ci/tools/test-gpu-ready.py --kit device/package --out p4-report/gpu-ready-host
+      - name: Regress SM8550 CPUFreq and TSENS thermal host tests
+        run: |
+          python3 ishtar-ci/tools/test-ishtar-sched.py --kit device/package --out p4-report/sched-host
       - name: Host tools
         run: |
           set -euo pipefail
@@ -133,6 +136,7 @@ jobs:
           print('PREFLIGHT pin OK')
           PY
           git submodule update --init --depth 1 drivers/GopFramebuffer 2>&1 | tail -2
+          git submodule update --init --depth 1 drivers/ArmCpu 2>&1 | tail -2
           echo "== P3/T8 userdata static prerequisites =="
           python3 - <<'PY'
           import tomllib
@@ -458,7 +462,8 @@ jobs:
           python3 ../ishtar-ci/tools/check-boot-latency.py --module-dir kits/XnuPrelink --kernel "$K" --report ../p4-report/rtc-startup.json
           python3 ../ishtar-ci/tools/check-ui-observe.py --module-dir kits/XnuPrelink --kernel "$K" --tree "$T" --host-report ../p4-report/ui-observe-host/observer-host.json --report ../p4-report/ui-observe.json
           python3 ../ishtar-ci/tools/check-gpu-bootstrap.py --module-dir kits/XnuPrelink --kernel "$K" --tree "$T" --report ../p4-report/gpu-bootstrap.json
-          python3 ../ishtar-ci/tools/check-fastboot-fix.py --module-dir kits/XnuPrelink --kernel "$K" --addon out/gpuaddon.bin --report ../p4-report/fastboot-fix.json
+          python3 ../ishtar-ci/tools/check-fastboot-fix.py --module-dir kits/XnuPrelink --kernel "$K" --addon out/gpuaddon.bin --report ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json
+          python3 ../ishtar-ci/tools/check-ishtar-sched.py --module-dir kits/XnuPrelink --kernel "$K" --report ../p4-report/sched-fix.json
       - name: Kernel bootstrap failure diagnostics
         if: ${{ failure() }}
         working-directory: unixnu
@@ -491,7 +496,7 @@ jobs:
         working-directory: unixnu
         env:
           GH_TOKEN: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
-          TAG: ishtar-fastboot-fix-${{ github.run_id }}
+          TAG: ishtar-sched-fix-${{ github.run_id }}
         run: |
           set -euo pipefail
           B=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/boot/boot.img
@@ -499,9 +504,9 @@ jobs:
           P=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/payload/payload.img
           test -s "$B" && test -s "$K" && test -s "$P"
           ( cd out && shasum -a 256 gpuaddon.bin owner-trust.bundle ) > gpu-runtime-sha256.txt
-          shasum -a 256 "$B" "$K" "$P" ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json >> gpu-runtime-sha256.txt
+          shasum -a 256 "$B" "$K" "$P" ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json >> gpu-runtime-sha256.txt
           cat > release-notes.md <<'NOTES'
-          ishtar slow-boot root-cause fix, iOS 27.0.1 24A446 / D94AP (branch: ishtar-fastboot-fix).
+          ishtar slow-boot root-cause fix, iOS 27.0.1 24A446 / D94AP (branch: ishtar-sched-fix: ArmCpu 071fc8efce, Edge 2-cluster matrix, Prime X3 steering, EPSS cpufreq=4, TSENS thermal=1).
 
           - 8-core SMP enabled (`sheng-smp=1`, `armcpu-spi-ipi=1`, `armcpu-self-ipi=1`).
           - Lazy 16 KiB block code-signature auth (`cs-lazy=1`) + parallel fallback + 4 KiB chunk allocation.
@@ -512,14 +517,14 @@ jobs:
           - Menu entries: `xnu` (fast default), `xnu-diag` (UFS log + diag export), `xnu-cpu` (CPU GOP fallback).
           - Temporary `fastboot boot` only; Android `userdata` (`sda30`) untouched. `hardware_verified: false`.
           NOTES
-          gh release create "$TAG" --repo ConCosew/ishtar-device --target d4941ed69f0395135608a3066dc04894676de807 --title "Fast-boot fix $TAG" --notes-file release-notes.md --prerelease --latest=false
-          gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json --repo ConCosew/ishtar-device --clobber
+          gh release create "$TAG" --repo ConCosew/ishtar-device --target 8d5cc9132eb6c64d32d6effa27b554b074fe9ec3 --title "Scheduling fix $TAG" --notes-file release-notes.md --prerelease --latest=false
+          gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json --repo ConCosew/ishtar-device --clobber
           echo "published release $TAG"
       - name: Upload diagnostics artifact
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: ishtar-fastboot-fix-${{ github.run_id }}
+          name: ishtar-sched-fix-${{ github.run_id }}
           retention-days: 3
           if-no-files-found: ignore
           path: |

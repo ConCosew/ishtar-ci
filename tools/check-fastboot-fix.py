@@ -68,7 +68,7 @@ def main():
         b'sheng-lite',
         b'sheng-disable-watchdogd',
         b'sheng-no-lc',
-        b'sheng-smp',
+        b'armcpu-edge',
         b'armcpu-spi-ipi',
         b'armcpu-self-ipi',
         b'/System/Library/Extensions/AGXMetalG17P.bundle',
