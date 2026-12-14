@@ -208,7 +208,7 @@ jobs:
           set -uo pipefail
           ./unixnu defconfig ishtar_ios27_defconfig -D ../device 2>&1 | tee -a ../p4-report/build.log
           ./unixnu fetch -D ../device 2>&1 | tee -a ../p4-report/build.log
-          QBB_DIR=$(ls -d out/feeds/QcomBaseband-* drivers/QcomBaseband 2>/dev/null | head -1)
+          QBB_DIR=$(python3 -c "from pathlib import Path; c=[p for p in (*sorted(Path('out/feeds').glob('QcomBaseband-*')), Path('drivers/QcomBaseband')) if p.is_dir()]; print(c[0] if c else '')")
           test -d "$QBB_DIR" || { echo "FATAL: QcomBaseband feed missing"; exit 1; }
           python3 ../ishtar-ci/tools/test-ishtar-baseband.py --kit ../device/package --qbb "$QBB_DIR" --out ../p4-report/baseband-host 2>&1 | tee -a ../p4-report/build.log
           ./unixnu ipsw fetch -D ../device 2>&1 | tee -a ../p4-report/build.log
@@ -461,7 +461,7 @@ jobs:
           python3 ../ishtar-ci/tools/check-boot-latency.py --module-dir kits/XnuPrelink --kernel "$K" --report ../p4-report/rtc-startup.json
           python3 ../ishtar-ci/tools/check-ui-observe.py --module-dir kits/XnuPrelink --kernel "$K" --tree "$T" --host-report ../p4-report/ui-observe-host/observer-host.json --report ../p4-report/ui-observe.json
           python3 ../ishtar-ci/tools/check-gpu-bootstrap.py --module-dir kits/XnuPrelink --kernel "$K" --tree "$T" --report ../p4-report/gpu-bootstrap.json
-          python3 ../ishtar-ci/tools/check-fastboot-fix.py --module-dir kits/XnuPrelink --kernel "$K" --addon out/gpuaddon.bin --report ../p4-report/fastboot-fix.json ../p4-report/baseband-fix.json
+          python3 ../ishtar-ci/tools/check-fastboot-fix.py --module-dir kits/XnuPrelink --kernel "$K" --addon out/gpuaddon.bin --report ../p4-report/fastboot-fix.json
           python3 ../ishtar-ci/tools/check-ishtar-baseband.py --module-dir kits/XnuPrelink --kernel "$K" --tree "$T" --report ../p4-report/baseband-fix.json
       - name: Kernel bootstrap failure diagnostics
         if: ${{ failure() }}
