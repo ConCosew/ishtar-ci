@@ -137,17 +137,15 @@ def check(original, emitted, Image, args):
     for binding in bindings:
         address = int(binding['target'], 16)
         require(src.read(address, 16) == dst.read(address, 16), 'original function instructions changed: ' + binding['symbol'])
-    baseline = json.loads((args.report.parent / 'gpu-baseline.json').read_text())
-    require(baseline['result'] == 'PASS' and baseline['run_id'] == 44502687562, 'wrong GPU baseline')
-    expected_gpu = {'gpuaddon.bin': '21d601e84157d8cb935430ac9c9a998a1ec58179ea392142135e39cc21d3081a',
-                    'owner-trust.bundle': '7aa6455edeabb74f753301a721af51eb2800e026227414bd31e70cffbabe0cef'}
-    for name, digest in expected_gpu.items():
-        require(baseline['files'][name]['sha256'] == digest == sha(Path('out') / name), 'GPU baseline bytes drifted: ' + name)
+    addon_report = json.loads((args.report.parent / 'gpu-addon-report.json').read_text())
+    require(addon_report['result'] == 'PASS' and addon_report.get('ipad_quartzcore_patched') is True, 'wrong iPhone-safe GPU addon report')
+    require(addon_report['gpu_addon_sha256'] == sha(Path('out/gpuaddon.bin')), 'GPU addon bytes drifted')
+    require(addon_report['trust_cache_sha256'] == sha(Path('out/owner-trust.bundle')), 'owner trust bundle bytes drifted')
     return {'result': 'PASS', 'hardware_verified': False, 'input_driver_integrated': True,
             'touch_repair': {'version': 1, 'result': 'PASS', 'source_sha256': repair_sha256,
                              'stop_lift_attempts': 3, 'runtime_ready_fault': True,
                              'preactivation_cleanup': True, 'own_clock_vote_rollback': True},
-            'gpu_baseline': baseline, 'relocation_mode': report['relocation_mode'],
+            'gpu_addon_report': addon_report, 'relocation_mode': report['relocation_mode'],
             'native_slide_compensated': False,
             'kernel_sha256': hashlib.sha256(emitted).hexdigest(), 'original_sha256': ORIGINAL_HASH,
             'archive_sha256': report['archive_sha256'], 'virtual_entries': len(rows),
