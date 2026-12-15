@@ -81,11 +81,12 @@ def main():
         assert any('14openCpAperture' in n for n in owned_gpu.values()), 'openCpAperture missing from emitted kernel'
         assert any('10gpuRestart' in n for n in owned_gpu.values()), 'gpuRestart missing from emitted kernel'
 
-        # Verify NativeAdrenoSubmit / Publish calls _sheng_sched_note_gpu_client_thread (Prime X3 GPU-render steering!)
+        # Verify NativeAdrenoSubmit / Publish (AGXDeviceUserClient runCore) calls _sheng_sched_note_gpu_client_thread (Prime X3 GPU-render steering!)
         sched_hook_va = symbols['_sheng_sched_note_gpu_client_thread']
         gpu_callers = [n for n, va in symbols.items()
-                       if 'NativeAdreno' in n and va in starts and sched_hook_va in helpers.calls(native, va)]
-        assert gpu_callers, 'No Adreno740 function calls _sheng_sched_note_gpu_client_thread'
+                       if any(k in n for k in ('NativeAdreno', 'AGXDeviceUserClient', 'adreno'))
+                       and va in starts and sched_hook_va in helpers.calls(native, va)]
+        assert gpu_callers, 'No Adreno740/AGXDeviceUserClient function calls _sheng_sched_note_gpu_client_thread'
 
         dc = next(s for s in native.segments if s['name'] == '__DATA_CONST')
         dt = next(s for s in native.segments if s['name'] == '__DATA')

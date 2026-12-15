@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-unixnu
-          ref: 3397942557d5bc61e99fe522b014a72d4f965573
+          ref: 3dd3251ea1e2a4059a728beaaa8c4762a09eb14b
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: unixnu
           fetch-depth: 0
@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: 312827e6677937a9bd4a303b69a95871df9fdd7a
+          ref: d076f895332f56b48995e09ac88f67ffee90fe6b
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -520,7 +520,7 @@ jobs:
           - Menu entries: `xnu` (DPU direct scanout + GPU blit + DCVS + sched + touch), `xnu-blit` (GPU blit, no DPU flip), `xnu-diag` (UFS log + diag export), `xnu-cpu` (CPU GOP fallback).
           - Temporary `fastboot boot` only; Android `userdata` (`sda30`) untouched. `hardware_verified: false`.
           NOTES
-          gh release create "$TAG" --repo ConCosew/ishtar-device --target 312827e6677937a9bd4a303b69a95871df9fdd7a --title "Smoothness, tear-free & touch fix $TAG" --notes-file release-notes.md --prerelease --latest=false
+          gh release create "$TAG" --repo ConCosew/ishtar-device --target d076f895332f56b48995e09ac88f67ffee90fe6b --title "Smoothness, tear-free & touch fix $TAG" --notes-file release-notes.md --prerelease --latest=false
           gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json --repo ConCosew/ishtar-device --clobber
           echo "published release $TAG"
       - name: Upload diagnostics artifact
