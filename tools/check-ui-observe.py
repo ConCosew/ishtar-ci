@@ -33,7 +33,7 @@ def main():
     assert sha(build/'libNativeLegacyDisplay.late.a')==report['archive_sha256']
     host=json.loads(a.host_report.read_text());assert host['result']=='PASS' and host['actual_observer_executed']
     for name,digest in host['source_sha256'].items():assert digest==sha(tree/'kits/ishtar'/name),name
-    assert sha(tree/'drivers/Adreno740/NativeAdrenoPublish.cpp')=='c92e39d0e61b8bfdc13e6ce8f0cf400cdd85325c5220cd6b45dae307f041695b'
+    assert sha(tree/'drivers/Adreno740/NativeAdrenoPublish.cpp')=='ffd06dbf568b63ac9b1a47bb4d831d83954b8aeea140897ecb799cc0282cc244'
     required=('_boot_progress_pulse_anchor','_boot_progress_prepare_scanout','_boot_progress_cancel_scanout','_ishtar_ui_scanout_finished','_ui_worker','_boot_process_start','_boot_process_snapshot','_boot_ui_trace_snapshot','_native_adreno_metal_diag','_native_legacy_transfer_observed','_native_legacy_gop_mapping_observed','_ui_wait_wq_diag_snapshot')
     with a.kernel.open('rb') as f,Mapped(f.fileno(),0,access=mmap.ACCESS_READ) as image:
         kc=Image(image);native=Image(image,kc.entries['com.apple.kernel'][1]);symbols={n:va for va,names in native.symbols().items() for n in names}
