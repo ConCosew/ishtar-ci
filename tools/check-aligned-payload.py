@@ -13,7 +13,7 @@ import tomllib
 SEED_MIB = 2048
 BUILD = '24A446'
 SETUP = '143ac4dbe6141f523a9a1e4a192dce696cb2833aef16eb98c8ad50ce3f1fa2df'
-BASE_ARGS = ['debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'sheng-data-persist=2', 'smp=1', 'armcpu-edge=1', 'armcpu-spi-ipi=1', 'armcpu-self-ipi=1', 'cs-lazy=1', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'sheng-fb-gpu=0', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'sheng-aks=1', 'sheng-aks-sls=3', 'sheng-disable-watchdogd=1', 'sheng-lite=1', 'sheng-no-lc=1', 'ishtar-touch=1', 'ishtar-gpu-start=1', 'gpu-metal=1', 'sheng-vsync=60', 'cpufreq=4', 'cpufreq-boost=1', 'thermal=1', 'thermal-ms=100', 'build-tag=ishtar-sched-01', 'sheng-gpu-addon=1']
+BASE_ARGS = ['debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'data-persist=2', 'smp=1', 'armcpu-edge=1', 'armcpu-spi-ipi=1', 'armcpu-self-ipi=1', 'cs-lazy=1', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'fb-gpu=1', 'dpu-scanout=2', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'sheng-aks=1', 'sheng-aks-sls=3', 'sheng-disable-watchdogd=1', 'sheng-lite=1', 'sheng-no-lc=1', 'ishtar-touch=1', 'ishtar-gpu-start=1', 'gpu-metal=1', 'vsync=60', 'vsync-fixed=1', 'cpufreq=4', 'cpufreq-boost=1', 'thermal=1', 'thermal-ms=100', 'gpu-dcvs=1', 'gpu-dcvs-display-top=1', 'gpu-preempt=2', 'build-tag=ishtar-perf-01', 'sheng-gpu-addon=1']
 
 EXPECTED_DIRS = [
     ('containers', '0:0:755'),
@@ -154,7 +154,10 @@ def audit_metadata(payload, base, addon_report):
 def audit_config(config, args):
     assert config['boot']['default'] == 'xnu'
     entries = config['entry']
-    assert len(entries) == 5 and {e['id'] for e in entries} == {'xnu', 'xnu-diag', 'xnu-cpu', 'reset', 'shutdown'}
+    assert len(entries) == 6 and {e['id'] for e in entries} == {'xnu', 'xnu-blit', 'xnu-diag', 'xnu-cpu', 'reset', 'shutdown'}
+    blit = next(e for e in entries if e['id'] == 'xnu-blit')
+    assert blit['type'] == 'xnu' and blit['path'] == 'Payloads/kernel.macho'
+    assert 'dpu-scanout=0' in blit['args'].split() and 'fb-gpu=1' in blit['args'].split() and len(blit['args']) < 1000
     entry = next(e for e in entries if e['id'] == 'xnu')
     assert entry['type'] == 'xnu' and entry['path'] == 'Payloads/kernel.macho'
     assert entry['args'].split() == args and not entry.get('confirm_args')

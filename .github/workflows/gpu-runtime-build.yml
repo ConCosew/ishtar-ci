@@ -1,4 +1,4 @@
-name: ishtar-sched-fix-build
+name: ishtar-perf-tear-fix-build
 on:
   workflow_dispatch:
     inputs:
@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ishtar-sched-fix-${{ github.ref }}
+  group: ishtar-perf-tear-fix-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   checkpoint:
@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-unixnu
-          ref: 999474fa2de7492e7ac3ee3ce8ecc7c101e8131b
+          ref: 3397942557d5bc61e99fe522b014a72d4f965573
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: unixnu
           fetch-depth: 0
@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: 8d5cc9132eb6c64d32d6effa27b554b074fe9ec3
+          ref: 312827e6677937a9bd4a303b69a95871df9fdd7a
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -257,9 +257,9 @@ jobs:
           path: |
             unixnu/out/gpuaddon.bin
             unixnu/build/adreno-metal-plugin27/trust.json
-          key: ishtar-gpu-addon-ios27-v1-${{ hashFiles('unixnu/scripts/data/adreno-compiler-inputs.json', 'unixnu/scripts/data/gpu-metal-vulkan-inputs.json', 'ishtar-ci/tools/patch-adreno-metal-iphone.py', 'ishtar-ci/tools/harden-metal-bridge-objcopy.py', 'unixnu/scripts/build-turnip-darwin.py', 'unixnu/scripts/build-adreno-metal-plugin.py') }}
+          key: ishtar-gpu-addon-ios27-v2-${{ hashFiles('unixnu/scripts/data/adreno-compiler-inputs.json', 'unixnu/scripts/data/gpu-metal-vulkan-inputs.json', 'ishtar-ci/tools/patch-adreno-metal-iphone.py', 'ishtar-ci/tools/harden-metal-bridge-objcopy.py', 'unixnu/scripts/build-turnip-darwin.py', 'unixnu/scripts/build-adreno-metal-bridge.py', 'unixnu/scripts/build-adreno-metal-plugin.py', 'unixnu/scripts/rust-pac-rewrite.py') }}
           restore-keys: |
-            ishtar-gpu-addon-ios27-v1-
+            ishtar-gpu-addon-ios27-v2-
       - name: Fetch pinned Mesa and metal2vulkan
         if: steps.gpu-addon-cache.outputs.cache-matched-key == ''
         working-directory: unixnu
@@ -432,14 +432,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 "${{ github.workspace }}/ishtar-ci/tools/patch-ufs.py" "$ROOT_PARTITION_NAME"
-      - name: Apply GOP presenter map-failure cleanup and display kick counters
+      - name: Apply GOP map-failure cleanup and ishtar tear-free DPU/fence patch
         working-directory: unixnu
         run: |
           set -euo pipefail
           python3 ../ishtar-ci/tools/apply-gop-map-failure-fix.py --root . --patch ../ishtar-ci/tools/gop-presenter-map-failure-relative.patch | tee -a ../p4-report/build.log
-          test "$(shasum -a 256 drivers/GopFramebuffer/NativeGOPPresenter.cpp | cut -d' ' -f1)" = 36e7d12e6de913fe571b525a86a0dd6332291f473940a310367c99563f413dc5
-          python3 ../ishtar-ci/tools/apply-display-kick-counters.py --root . | tee -a ../p4-report/build.log
-          test "$(shasum -a 256 drivers/GopFramebuffer/NativeLegacyDisplay.cpp | cut -d' ' -f1)" = 9410f82500d863e123b8a54a717581de804d89d9311e1b03a424ed91cbfacf60
+          test "$(shasum -a 256 drivers/GopFramebuffer/NativeGOPPresenter.cpp | cut -d' ' -f1)" = 83ae099a09d5cc5b1472d9853c074fdfb5bcbb8f3216ad66cea4979d81bd6e7d
+          python3 ../ishtar-ci/tools/apply-ishtar-display-tear-fix.py --root . | tee -a ../p4-report/build.log
+          test "$(shasum -a 256 drivers/GopFramebuffer/NativeLegacyDisplay.cpp | cut -d' ' -f1)" = 8c82acbc6173bab2d2270e5a9ea826b5ba202986550edf4aa95ad19a5b303f95
       - name: Build kernel
         working-directory: unixnu
         run: |
@@ -466,6 +466,7 @@ jobs:
           python3 ../ishtar-ci/tools/check-gpu-bootstrap.py --module-dir kits/XnuPrelink --kernel "$K" --tree "$T" --report ../p4-report/gpu-bootstrap.json
           python3 ../ishtar-ci/tools/check-fastboot-fix.py --module-dir kits/XnuPrelink --kernel "$K" --addon out/gpuaddon.bin --report ../p4-report/fastboot-fix.json
           python3 ../ishtar-ci/tools/check-ishtar-sched.py --module-dir kits/XnuPrelink --kernel "$K" --report ../p4-report/sched-fix.json
+          python3 ../ishtar-ci/tools/check-ishtar-perf-tear.py --module-dir kits/XnuPrelink --kernel "$K" --tree "$T" --report ../p4-report/perf-tear-fix.json
       - name: Kernel bootstrap failure diagnostics
         if: ${{ failure() }}
         working-directory: unixnu
@@ -498,7 +499,7 @@ jobs:
         working-directory: unixnu
         env:
           GH_TOKEN: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
-          TAG: ishtar-sched-fix-${{ github.run_id }}
+          TAG: ishtar-perf-tear-fix-${{ github.run_id }}
         run: |
           set -euo pipefail
           B=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/boot/boot.img
@@ -506,9 +507,9 @@ jobs:
           P=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/payload/payload.img
           test -s "$B" && test -s "$K" && test -s "$P"
           ( cd out && shasum -a 256 gpuaddon.bin owner-trust.bundle ) > gpu-runtime-sha256.txt
-          shasum -a 256 "$B" "$K" "$P" ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json >> gpu-runtime-sha256.txt
+          shasum -a 256 "$B" "$K" "$P" ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json >> gpu-runtime-sha256.txt
           cat > release-notes.md <<'NOTES'
-          ishtar slow-boot root-cause fix, iOS 27.0.1 24A446 / D94AP (branch: ishtar-sched-fix: ArmCpu 071fc8efce, Edge 2-cluster matrix, Prime X3 steering, EPSS cpufreq=4, TSENS thermal=1).
+          ishtar slow-boot root-cause fix, iOS 27.0.1 24A446 / D94AP (branch: ishtar-perf-tear-fix: unified scheduling + GPU DCVS/coherence + Adreno740/AdrenoMetal/GopFramebuffer/ShengUfs upgrade + tear-free DPU/GPU-blit + FTM5 touch (PM8008i L7, BCM, SMMU, DFS2, GPII0 INTSET, iOS 27 HID/edge)).
 
           - 8-core SMP enabled (`sheng-smp=1`, `armcpu-spi-ipi=1`, `armcpu-self-ipi=1`).
           - Lazy 16 KiB block code-signature auth (`cs-lazy=1`) + parallel fallback + 4 KiB chunk allocation.
@@ -516,17 +517,17 @@ jobs:
           - `switch-dyld-shared-region-lazy-cow.patch` + `vmwait-dyld-pager-source-release.patch` + 10 upstream arm64e hotpath patches.
           - `sheng-lite=1` (with `fairplayd.H2`, `PerfPowerServices*`, `siri*`, `duetexpertd`, `modelcatalogd`), `sheng-disable-watchdogd=1`, `sheng-no-lc=1`, `kern.maxvnodes=32768`.
           - Merged Dec 7 UI-hang fixes (`AppleKeyStoreState` + `sheng-aks=1`/`sheng-aks-sls=3`, `AGXMetalG17P.bundle`, iPhone-safe `gpuaddon.bin`) on top of Dec 13 2048 MiB container-skeleton Data seed, vendor GMU OPPs, GOP map-failure fix, and display kick counters.
-          - Menu entries: `xnu` (fast default), `xnu-diag` (UFS log + diag export), `xnu-cpu` (CPU GOP fallback).
+          - Menu entries: `xnu` (DPU direct scanout + GPU blit + DCVS + sched + touch), `xnu-blit` (GPU blit, no DPU flip), `xnu-diag` (UFS log + diag export), `xnu-cpu` (CPU GOP fallback).
           - Temporary `fastboot boot` only; Android `userdata` (`sda30`) untouched. `hardware_verified: false`.
           NOTES
-          gh release create "$TAG" --repo ConCosew/ishtar-device --target 8d5cc9132eb6c64d32d6effa27b554b074fe9ec3 --title "Scheduling fix $TAG" --notes-file release-notes.md --prerelease --latest=false
-          gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json --repo ConCosew/ishtar-device --clobber
+          gh release create "$TAG" --repo ConCosew/ishtar-device --target 312827e6677937a9bd4a303b69a95871df9fdd7a --title "Smoothness, tear-free & touch fix $TAG" --notes-file release-notes.md --prerelease --latest=false
+          gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json --repo ConCosew/ishtar-device --clobber
           echo "published release $TAG"
       - name: Upload diagnostics artifact
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: ishtar-sched-fix-${{ github.run_id }}
+          name: ishtar-perf-tear-fix-${{ github.run_id }}
           retention-days: 3
           if-no-files-found: ignore
           path: |

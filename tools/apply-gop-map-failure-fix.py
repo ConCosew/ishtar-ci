@@ -8,9 +8,9 @@ import hashlib
 import pathlib
 import sys
 
-PATCH_SHA = "e52f5a36e33e50901ad440bd5ab91c3b4708b276a3671e23cf6379b184a35706"
-ORIGINAL_SHA = "c0ec215b80a5907feb07b9dfdce3ac703f202568e4854b59859a51b958474e53"
-FIXED_SHA = "36e7d12e6de913fe571b525a86a0dd6332291f473940a310367c99563f413dc5"
+PATCH_SHA = "4397cb819e92b0054471b972719447f43849ad4097a615da42fc8263aa494b14"
+ORIGINAL_SHA = "6260912583decf8c4374085c5021cffa2f59898fd5c2873d75871196839dab66"
+FIXED_SHA = "83ae099a09d5cc5b1472d9853c074fdfb5bcbb8f3216ad66cea4979d81bd6e7d"
 OLD_LINE = b"        IOLockUnlock(gate);OSSafeReleaseNULL(map);__atomic_fetch_add(&native_gop_gpu_failures,1,__ATOMIC_RELAXED);return kIOReturnNoMemory;"
 NEW_LINES = [
     b"        // A failed import must retire this offered hand-off before returning. Leaving",

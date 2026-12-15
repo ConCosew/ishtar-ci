@@ -78,9 +78,9 @@ def verify_original_bindings(report, native, symbols):
 def check(original, emitted, Image, args):
     abi = json.loads(args.abi.read_text())
     repair_sha256 = {
-        'IshtarTouchHid.cpp': 'a2ef5632a4e10aea995b2f0dd9cc23b333cc887a40f2de24c1436cf513435d17',
-        'IshtarTouchPlatform.cpp': 'ec4ab3f86c01f3426247d68aa2b5aac1c8440d493e8596b0400b79ef837cdf76',
-        'Ftm5.c': 'd4539887abb639d5692970e51e7f48a7381294d3d9a02dccccd4e39258b9c212',
+        'IshtarTouchHid.cpp': '15accfe9c2b22f055b10d2c8609bbaec8dabc2564652f6f161a551b54896ea20',
+        'IshtarTouchPlatform.cpp': '00deafdb80d31a9c2e189e1f7c7897f87c9306ec77d1c886d3e11b170b55e445',
+        'Ftm5.c': 'e7c1133c28315883de4cda1230959cda4fc0dd69d8b2028af04b42751d52a26b',
     }
     report_path = args.tree / 'build/native-ishtar-touch/build-report.json'
     report = json.loads(report_path.read_text())
@@ -142,7 +142,7 @@ def check(original, emitted, Image, args):
     require(addon_report['gpu_addon_sha256'] == sha(Path('out/gpuaddon.bin')), 'GPU addon bytes drifted')
     require(addon_report['trust_cache_sha256'] == sha(Path('out/owner-trust.bundle')), 'owner trust bundle bytes drifted')
     return {'result': 'PASS', 'hardware_verified': False, 'input_driver_integrated': True,
-            'touch_repair': {'version': 1, 'result': 'PASS', 'source_sha256': repair_sha256,
+            'touch_repair': {'version': 2, 'result': 'PASS', 'source_sha256': repair_sha256,
                              'stop_lift_attempts': 3, 'runtime_ready_fault': True,
                              'preactivation_cleanup': True, 'own_clock_vote_rollback': True},
             'gpu_addon_report': addon_report, 'relocation_mode': report['relocation_mode'],

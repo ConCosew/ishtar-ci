@@ -1,6 +1,6 @@
 --- a/drivers/GopFramebuffer/NativeGOPPresenter.cpp
 +++ b/drivers/GopFramebuffer/NativeGOPPresenter.cpp
-@@ -194,7 +194,26 @@
+@@ -210,7 +210,26 @@
      memory->release();
      IOLockLock(gate);
      if(!map || !map->getVirtualAddress() || !swap.offered || swap.sequence!=sequence) {

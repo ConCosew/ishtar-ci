@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add xnu-diag (UFS log + diag export) and xnu-cpu (CPU GOP fallback) entries alongside default xnu."""
+"""Add xnu-blit (GPU blit, no DPU flip), xnu-diag (UFS log + diag export), and xnu-cpu (CPU GOP fallback)."""
 import argparse
 import hashlib
 import json
@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import tomllib
 
-GPU_ONLY_ARGS = {'ishtar-gpu-start=1', 'gpu-metal=1', 'sheng-fb-gpu=1'}
+GPU_ONLY_ARGS = {'ishtar-gpu-start=1', 'gpu-metal=1', 'fb-gpu=1', 'sheng-fb-gpu=1', 'dpu-scanout=2', 'gpu-dcvs=1', 'gpu-dcvs-display-top=1', 'gpu-preempt=2'}
 DIAG_EXTRA_ARGS = ['sheng-log=1', 'sheng-diag-export=240', 'sheng-autoreset=300']
 
 
@@ -35,6 +35,13 @@ def main():
         assert [e['id'] for e in entries] == ['xnu', 'reset', 'shutdown'], entries
         xnu = entries[0]
         base_tokens = xnu['args'].split()
+
+        blit_tokens = [('dpu-scanout=0' if t.startswith('dpu-scanout=') else t) for t in base_tokens]
+        if not any(t.startswith('dpu-scanout=') for t in blit_tokens):
+            blit_tokens.append('dpu-scanout=0')
+        blit_args = ' '.join(blit_tokens)
+        assert len(blit_args) < 1000
+
         diag_tokens = list(base_tokens)
         for extra in DIAG_EXTRA_ARGS:
             key = extra.split('=', 1)[0]
@@ -42,9 +49,20 @@ def main():
                 diag_tokens.append(extra)
         diag_args = ' '.join(diag_tokens)
         assert len(diag_args) < 1000, f'xnu-diag args exceed 1000 bytes: {len(diag_args)}'
-        cpu_args = ' '.join(tok for tok in base_tokens if tok not in GPU_ONLY_ARGS)
+
+        cpu_tokens = [tok for tok in base_tokens if tok not in GPU_ONLY_ARGS]
+        cpu_tokens.extend(['fb-gpu=0', 'dpu-scanout=0'])
+        cpu_args = ' '.join(cpu_tokens)
+        assert len(cpu_args) < 1000
 
         additions = (
+            '\n[[entry]]\n'
+            'id = "xnu-blit"\n'
+            'title = "iOS 27 (GPU blit, no DPU flip)"\n'
+            'type = "xnu"\n'
+            f'path = {json.dumps(xnu["path"])}\n'
+            f'args = {json.dumps(blit_args)}\n'
+            f'initrd = {json.dumps(xnu["initrd"])}\n'
             '\n[[entry]]\n'
             'id = "xnu-diag"\n'
             'title = "iOS 27 (Diagnostic log)"\n'
@@ -68,7 +86,7 @@ def main():
     meta['payload_bytes'] = image.stat().st_size
     meta['payload_sha256'] = sha(image)
     meta_path.write_text(json.dumps(meta, indent=2) + '\n', encoding='utf-8')
-    print('Added xnu-diag and xnu-cpu fallback entries; updated payload sha256', meta['payload_sha256'])
+    print('Added xnu-blit, xnu-diag, and xnu-cpu fallback entries; updated payload sha256', meta['payload_sha256'])
 
 
 if __name__ == '__main__':
