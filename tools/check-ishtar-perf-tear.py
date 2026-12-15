@@ -88,6 +88,24 @@ def main():
                        and va in starts and sched_hook_va in helpers.calls(native, va)]
         assert gpu_callers, 'No Adreno740/AGXDeviceUserClient function calls _sheng_sched_note_gpu_client_thread'
 
+        # Verify the 3 regressed 24A446 original-kext imports are bound to real native kernel functions (NOT _unixnu_fileset_unmapped!)
+        fixups = kc.fixups()
+        unmapped_va = symbols.get('_unixnu_fileset_unmapped')
+        verified_gots = {}
+        for label, site, expected_sym in (
+            ('sandbox:_thread_tid', 0xfffffff0083c23c0, '_thread_tid'),
+            ('apfs:_thread_tid', 0xfffffff0083d63f8, '_thread_tid'),
+            ('apfs:_vnode_clearmountedon', 0xfffffff0083d6790, '_vnode_clearmountedon'),
+            ('iogpu:_thread_set_allocation_name', 0xfffffff00829caa8, '_thread_set_allocation_name'),
+        ):
+            assert expected_sym in symbols, f'Missing native symbol {expected_sym}'
+            got = fixups.get(site)
+            assert got is not None, f'Missing fileset fixup at {hex(site)} for {label}'
+            assert got[0] != unmapped_va and got[0] == symbols[expected_sym], (
+                f'GOT {label} ({hex(site)}) resolved to {hex(got[0])}, expected {expected_sym} ({hex(symbols[expected_sym])})'
+            )
+            verified_gots[label] = {'site': hex(site), 'target': hex(got[0]), 'symbol': expected_sym}
+
         dc = next(s for s in native.segments if s['name'] == '__DATA_CONST')
         dt = next(s for s in native.segments if s['name'] == '__DATA')
         dc_end = dc['va'] + dc['size']
@@ -114,6 +132,7 @@ def main():
         'kernel_sha256': helpers.sha(args.kernel),
         'gpu_static_bytes': build_report['gpu_static_bytes'],
         'required_symbols': {s: hex(symbols[s]) for s in required_syms},
+        'verified_original_gots': verified_gots,
         'prime_x3_gpu_callers': gpu_callers,
         'segments': {
             'data_const_end': hex(dc_end),
