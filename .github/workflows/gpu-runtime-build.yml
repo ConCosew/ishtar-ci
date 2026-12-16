@@ -271,7 +271,7 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           xcrun clang -target arm64e-apple-ios27.0 -isysroot "$SDK" -fobjc-arc -O2 -Wall -Wextra \
             -Wno-unused-parameter -Wno-deprecated-declarations -dynamiclib ../device/package/UniXNULockscreen.m \
-            -framework Foundation -framework UIKit -framework QuartzCore \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics \
             -Wl,-reexport_framework,Foundation -Wl,-install_name,@executable_path/UniXNULockscreen.dylib \
             -o "$APP/UniXNULockscreen.dylib"
           codesign --force --sign - --identifier org.unixnu.lockscreen --pagesize 4096 --digest-algorithm sha256 "$APP/UniXNULockscreen.dylib"
