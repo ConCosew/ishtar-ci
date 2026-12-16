@@ -284,7 +284,12 @@ jobs:
           for f in "$APP/UniXNULockscreen.dylib" "$APP/SpringBoard"; do
             codesign -d --verbose=4 "$f" 2>&1 | awk -F= '/^CDHash=/{print $2}'
           done > "$OUT/lockscreen-cdhashes.txt"
-          test "$(wc -l < "$OUT/lockscreen-cdhashes.txt")" = 2
+          python3 - <<'PY'
+          from pathlib import Path
+          lines = Path('../p4-report/lockscreen-cdhashes.txt').read_text().split()
+          assert len(lines) == 2 and all(len(x) == 40 for x in lines), lines
+          print('lockscreen CDHashes', lines)
+          PY
       - name: Restore cached iPhone-safe GPU userspace addon
         id: gpu-addon-cache
         uses: actions/cache/restore@v4
