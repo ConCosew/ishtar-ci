@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-unixnu
-          ref: 27839ba357ffb4ba2e7f74834705865dc4561b28
+          ref: 93f93978af321d261222d6ed3323b57028bf4abc
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: unixnu
           fetch-depth: 0
@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: f008f5d71f5fa3d75127b72e94e233a39361e247
+          ref: c65943170d863e4aeea7ec98cb9d0e6995cca807
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -250,6 +250,41 @@ jobs:
             done
           done
           echo "T5/T6 PASS" | tee -a ../p4-report/build.log
+      - name: Build ishtar iPhone wallpaper overlay
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          IMG=$(ls out/ipsw/24A446/043-69909-664.dmg)
+          test -s "$IMG"
+          MOUNT=$(mktemp -d "$RUNNER_TEMP/ishtar-osroot.XXXXXX")
+          trap 'hdiutil detach "$MOUNT" -force >/dev/null 2>&1 || true; rmdir "$MOUNT" 2>/dev/null || true' EXIT
+          hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint "$MOUNT" "$IMG"
+          OUT="$GITHUB_WORKSPACE/p4-report"
+          rm -rf "$OUT/wallpaper" "$OUT/coreservices"
+          python3 ../device/scripts/make-iphone-wallpaper-overlay.py "$MOUNT" "$OUT/wallpaper"
+          test -s ../p4-report/wallpaper/DefaultWallpapers~iphone.plist
+          test -s ../p4-report/wallpaper/Collections/Personal.wallpaperCollection/Wallpapers/9000.Personal.wallpaper/Wallpaper.plist
+          APP="$OUT/coreservices/SpringBoard.app"
+          mkdir -p "$APP"
+          cp "$MOUNT/System/Library/CoreServices/SpringBoard.app/SpringBoard" "$APP/SpringBoard"
+          chmod u+w "$APP/SpringBoard"
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun clang -target arm64e-apple-ios27.0 -isysroot "$SDK" -fobjc-arc -O2 -Wall -Wextra \
+            -Wno-unused-parameter -Wno-deprecated-declarations -dynamiclib ../device/package/UniXNULockscreen.m \
+            -framework Foundation -framework UIKit -framework QuartzCore \
+            -Wl,-reexport_framework,Foundation -Wl,-install_name,@executable_path/UniXNULockscreen.dylib \
+            -o "$APP/UniXNULockscreen.dylib"
+          codesign --force --sign - --identifier org.unixnu.lockscreen --pagesize 4096 --digest-algorithm sha256 "$APP/UniXNULockscreen.dylib"
+          codesign --verify --strict "$APP/UniXNULockscreen.dylib"
+          python3 ../device/scripts/patch-springboard-dylib.py "$APP/SpringBoard"
+          xattr -cr "$APP" 2>/dev/null || true
+          codesign --force --sign - --preserve-metadata=identifier,entitlements,flags --pagesize 4096 --digest-algorithm sha256 "$APP/SpringBoard"
+          codesign --verify --strict "$APP/SpringBoard"
+          : > "$APP/UniXNULockscreen.marker"
+          for f in "$APP/UniXNULockscreen.dylib" "$APP/SpringBoard"; do
+            codesign -d --verbose=4 "$f" 2>&1 | awk -F= '/^CDHash=/{print $2}'
+          done > "$OUT/lockscreen-cdhashes.txt"
+          test "$(wc -l < "$OUT/lockscreen-cdhashes.txt")" = 2
       - name: Restore cached iPhone-safe GPU userspace addon
         id: gpu-addon-cache
         uses: actions/cache/restore@v4
@@ -332,6 +367,14 @@ jobs:
             unixnu/out/gpuaddon.bin
             unixnu/build/adreno-metal-plugin27/trust.json
           key: ${{ steps.gpu-addon-cache.outputs.cache-primary-key }}
+      - name: Add ishtar wallpaper overlay to GPU addon
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          python3 ../ishtar-ci/tools/append-wallpaper-addon.py --addon out/gpuaddon.bin \
+            --wallpaper-dir ../p4-report/wallpaper \
+            --extra coreservices=../p4-report/coreservices \
+            --report ../p4-report/wallpaper-addon.json
       - name: Build GPU owner trust bundle
         working-directory: unixnu
         run: |
@@ -353,6 +396,9 @@ jobs:
           hashes = [t['cdhash'], t['turnip_cdhash']]
           if t.get('daemon_cdhash'):
               hashes.append(t['daemon_cdhash'])
+          lockscreen = Path('../p4-report/lockscreen-cdhashes.txt').read_text().split()
+          assert len(lockscreen) == 2 and all(len(h) == 40 for h in lockscreen), lockscreen
+          hashes.extend(lockscreen)
           subprocess.run(['python3', 'scripts/trust-append-module.py', 'out/original-trust.bundle', 'out/owner-trust.bundle', *hashes], check=True)
           addon = Path('out/gpuaddon.bin')
           trust = Path('out/owner-trust.bundle')
@@ -439,7 +485,7 @@ jobs:
           python3 ../ishtar-ci/tools/apply-gop-map-failure-fix.py --root . --patch ../ishtar-ci/tools/gop-presenter-map-failure-relative.patch | tee -a ../p4-report/build.log
           test "$(shasum -a 256 drivers/GopFramebuffer/NativeGOPPresenter.cpp | cut -d' ' -f1)" = 83ae099a09d5cc5b1472d9853c074fdfb5bcbb8f3216ad66cea4979d81bd6e7d
           python3 ../ishtar-ci/tools/apply-ishtar-display-tear-fix.py --root . | tee -a ../p4-report/build.log
-          test "$(shasum -a 256 drivers/GopFramebuffer/NativeLegacyDisplay.cpp | cut -d' ' -f1)" = 8c82acbc6173bab2d2270e5a9ea826b5ba202986550edf4aa95ad19a5b303f95
+          test "$(shasum -a 256 drivers/GopFramebuffer/NativeLegacyDisplay.cpp | cut -d' ' -f1)" = 62f8b6ab0169b989816caa748a95051b3b47c5cad785ccbd7bc2260149f90726
       - name: Build kernel
         working-directory: unixnu
         run: |
@@ -520,7 +566,7 @@ jobs:
           - Menu entries: `xnu` (DPU direct scanout + GPU blit + DCVS + sched + touch), `xnu-blit` (GPU blit, no DPU flip), `xnu-diag` (UFS log + diag export), `xnu-cpu` (CPU GOP fallback).
           - Temporary `fastboot boot` only; Android `userdata` (`sda30`) untouched. `hardware_verified: false`.
           NOTES
-          gh release create "$TAG" --repo ConCosew/ishtar-device --target f008f5d71f5fa3d75127b72e94e233a39361e247 --title "Smoothness, tear-free & touch fix $TAG" --notes-file release-notes.md --prerelease --latest=false
+          gh release create "$TAG" --repo ConCosew/ishtar-device --target c65943170d863e4aeea7ec98cb9d0e6995cca807 --title "Smoothness, tear-free & touch fix $TAG" --notes-file release-notes.md --prerelease --latest=false
           gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json --repo ConCosew/ishtar-device --clobber
           echo "published release $TAG"
       - name: Upload diagnostics artifact
