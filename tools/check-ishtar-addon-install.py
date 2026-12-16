@@ -150,11 +150,17 @@ def check(source_path, kernel_path=None, addon_path=None):
                 at += name_padded
                 require(size <= 0x7fffffff and 0 < packed <= 0x7fffffff and packed_padded <= len(image) - at,
                         'invalid GPU addon data bounds')
+                require(not name.lower().startswith('coreservices/'), 'stock SpringBoard required')
+                if name == 'addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal':
+                    require(mode == 0o755, 'GPU plugin must retain executable mode')
                 names.append(name)
                 at += packed_padded
             require(at == len(image) and len(names) == len(set(names)), 'GPU addon records are truncated or duplicated')
             require(names.count(MARKER) == 1 and names[-1] == MARKER,
                     'the signed GPU baseline must carry exactly one final publication marker')
+            require({'iphone-wallpaper/DefaultWallpapers~iphone.plist', 'wallpaper-collections/Collections~iphone.plist',
+                     'wallpaper-collections/Personal.wallpaperCollection/Wallpapers/9000.Personal.wallpaper/Wallpaper.plist'} <= set(names),
+                    'split wallpaper trees incomplete')
             require('addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal' in names,
                     'GPU addon executable missing')
         with addon_path.open('rb') as handle:

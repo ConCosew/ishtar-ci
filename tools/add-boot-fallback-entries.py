@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add xnu-blit (GPU blit, no DPU flip), xnu-diag (UFS log + diag export), and xnu-cpu (CPU GOP fallback)."""
+"""Add stock-SpringBoard test entries to the board menu before FAT verification."""
 import argparse
 import hashlib
 import json
@@ -36,48 +36,20 @@ def main():
         xnu = entries[0]
         base_tokens = xnu['args'].split()
 
-        blit_tokens = [('dpu-scanout=0' if t.startswith('dpu-scanout=') else t) for t in base_tokens]
-        if not any(t.startswith('dpu-scanout=') for t in blit_tokens):
-            blit_tokens.append('dpu-scanout=0')
-        blit_args = ' '.join(blit_tokens)
-        assert len(blit_args) < 1000
-
-        diag_tokens = list(base_tokens)
-        for extra in DIAG_EXTRA_ARGS:
-            key = extra.split('=', 1)[0]
-            if not any(t.split('=', 1)[0] == key for t in diag_tokens):
-                diag_tokens.append(extra)
-        diag_args = ' '.join(diag_tokens)
-        assert len(diag_args) < 1000, f'xnu-diag args exceed 1000 bytes: {len(diag_args)}'
-
-        cpu_tokens = [tok for tok in base_tokens if tok not in GPU_ONLY_ARGS]
-        cpu_tokens.extend(['fb-gpu=0', 'dpu-scanout=0'])
-        cpu_args = ' '.join(cpu_tokens)
-        assert len(cpu_args) < 1000
-
-        additions = (
-            '\n[[entry]]\n'
-            'id = "xnu-blit"\n'
-            'title = "iOS 27 (GPU blit, no DPU flip)"\n'
-            'type = "xnu"\n'
-            f'path = {json.dumps(xnu["path"])}\n'
-            f'args = {json.dumps(blit_args)}\n'
-            f'initrd = {json.dumps(xnu["initrd"])}\n'
-            '\n[[entry]]\n'
-            'id = "xnu-diag"\n'
-            'title = "iOS 27 (Diagnostic log)"\n'
-            'type = "xnu"\n'
-            f'path = {json.dumps(xnu["path"])}\n'
-            f'args = {json.dumps(diag_args)}\n'
-            f'initrd = {json.dumps(xnu["initrd"])}\n'
-            '\n[[entry]]\n'
-            'id = "xnu-cpu"\n'
-            'title = "iOS 27 (CPU GOP fallback)"\n'
-            'type = "xnu"\n'
-            f'path = {json.dumps(xnu["path"])}\n'
-            f'args = {json.dumps(cpu_args)}\n'
-            f'initrd = {json.dumps(xnu["initrd"])}\n'
-        )
+        blit = ['dpu-scanout=0' if t.startswith('dpu-scanout=') else t for t in base_tokens]
+        cpu = [t for t in base_tokens if t not in GPU_ONLY_ARGS] + ['fb-gpu=0', 'dpu-scanout=0']
+        alternatives = [
+            ('xnu-hid', 'iOS 27 (normal DriverKit matching)', [t for t in base_tokens if t != 'dk=0']),
+            ('xnu-blit', 'iOS 27 (GPU blit, no DPU flip)', blit),
+            ('xnu-diag', 'iOS 27 (blit and touch diagnostics)', blit + DIAG_EXTRA_ARGS + ['ishtar-ui-observe=1', 'boot-ui-trace=1']),
+            ('xnu-cpu', 'iOS 27 (CPU GOP fallback)', cpu),
+            ('xnu-battery', 'iOS 27 (test UEFI battery handover)', base_tokens + ['ishtar-adsp=1']),
+        ]
+        additions = ''
+        for name, title, tokens in alternatives:
+            additions += '\n[[entry]]\n'
+            entry = dict(id=name, title=title, type='xnu', path=xnu['path'], initrd=xnu['initrd'], args=' '.join(tokens))
+            additions += ''.join(f'{k} = {json.dumps(v)}\n' for k, v in entry.items())
         cfg_path.write_text(raw.rstrip() + '\n' + additions, encoding='utf-8')
         assert cfg_path.stat().st_size <= 16384
         subprocess.run(['mcopy', '-o', '-i', str(image), str(cfg_path), '::/EFI/UniXNU/unixnu.toml'], check=True)
@@ -86,7 +58,7 @@ def main():
     meta['payload_bytes'] = image.stat().st_size
     meta['payload_sha256'] = sha(image)
     meta_path.write_text(json.dumps(meta, indent=2) + '\n', encoding='utf-8')
-    print('Added xnu-blit, xnu-diag, and xnu-cpu fallback entries; updated payload sha256', meta['payload_sha256'])
+    print('Added HID, blit, diagnostic, CPU and battery entries; updated payload sha256', meta['payload_sha256'])
 
 
 if __name__ == '__main__':

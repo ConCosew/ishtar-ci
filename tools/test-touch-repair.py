@@ -15,7 +15,9 @@ OUT.mkdir(parents=True,exist_ok=True)
 source=(KIT/'IshtarTouchHid.cpp').read_text()
 body=source.split('    IOWorkLoop *inputLoop = nullptr;',1)[1].split('\npublic:',1)[0]
 body='    IOWorkLoop *inputLoop = nullptr;'+body
-shim=r'''#include <cassert>
+shim=r'''#define KERNEL 1
+#define IOLog std::printf
+#include <cassert>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -27,6 +29,20 @@ using IOReturn=int;
 constexpr int kIOReturnSuccess=0,kIOReturnBadArgument=2,kIODirectionNone=0;
 enum IOHIDReportType:unsigned {};
 struct OSObject {virtual ~OSObject()=default;};
+static volatile uint32_t ishtar_touch_hid_stats[6];
+struct MetaClass {const char *getClassName(){return "IOHIDEventDriver";}};
+static bool attached=true, registered=true;
+static unsigned references=0;
+struct IORegistryEntry {
+ MetaClass *getMetaClass(){static MetaClass meta;return &meta;}
+ unsigned getState(){return registered ? 1u : 0u;}
+ void release(){assert(references);--references;}
+};
+using IOService=IORegistryEntry;
+constexpr unsigned kIOServiceRegisteredState=1;
+static IORegistryEntry *findHidEventDriver(void *, unsigned){static IORegistryEntry driver;if(!attached)return nullptr;++references;return &driver;}
+static void publishDigitizerProperties(IORegistryEntry *){}
+namespace ishtar_touch_edge {static void install(IORegistryEntry *){}}
 #define OSDynamicCast(Type, value) dynamic_cast<Type *>(value)
 #define OSSafeReleaseNULL(value) do{if(value){(value)->release();(value)=nullptr;}}while(0)
 struct IOBufferMemoryDescriptor {
@@ -35,6 +51,7 @@ struct IOBufferMemoryDescriptor {
  void release(){delete this;}
 };
 static unsigned submitted=0,rejects=0,polls=0,stops=0,destroys=0;
+static bool pollFault=true;
 static std::vector<std::vector<uint8_t>> accepted,attempted;
 struct IOHIDDevice:OSObject {
  IOReturn handleReport(IOBufferMemoryDescriptor *d,IOHIDReportType,unsigned){++submitted;attempted.push_back(d->bytes);if(rejects){--rejects;return 1;}accepted.push_back(d->bytes);return 0;}
@@ -46,7 +63,12 @@ struct IOWorkLoop {
  IOReturn runAction(Action a,OSObject *o){return a(o,nullptr,nullptr,nullptr,nullptr);}
 };
 struct IshtarTouchPlatform {IshtarTouchCallbacks callbacks;};
-extern "C" bool ishtar_touch_platform_poll(IshtarTouchPlatform *p){++polls;p->callbacks.fault(p->callbacks.context);return false;}
+extern "C" bool ishtar_touch_platform_poll(IshtarTouchPlatform *p){
+ ++polls;
+ if(pollFault){p->callbacks.fault(p->callbacks.context);return false;}
+ p->callbacks.contact(p->callbacks.context,0,true,7200,16000);
+ p->callbacks.frame(p->callbacks.context);return true;
+}
 extern "C" void ishtar_touch_platform_stop(IshtarTouchPlatform *p){++stops;p->callbacks.contact(p->callbacks.context,0,false,0,0);}
 extern "C" void ishtar_touch_platform_destroy(IshtarTouchPlatform *){++destroys;}
 class NativeIshtarTouch:public IOHIDDevice {
@@ -54,7 +76,7 @@ public:
 '''
 tests=r'''
 };
-static void reset(){submitted=rejects=polls=stops=destroys=0;accepted.clear();attempted.clear();}
+static void reset(){assert(!references);registered=true;submitted=rejects=polls=stops=destroys=0;accepted.clear();attempted.clear();attached=true;pollFault=true;for(auto &s:ishtar_touch_hid_stats)s=0;}
 static void setup(NativeIshtarTouch &d,IshtarTouchPlatform &p){
  touch_contacts_init(&d.contacts);d.reportReady=true;d.platform=&p;d.platformStarted=true;
  p.callbacks={&d,NativeIshtarTouch::contact,NativeIshtarTouch::frame,NativeIshtarTouch::platformFault};
@@ -71,7 +93,26 @@ int main(){
  {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);rejects=10;auto n=submitted;stop(d);assert(submitted==n+3&&accepted.size()==1);assert(d.contacts.committed[0].down&&d.contacts.count==1&&!d.pendingReport&&!d.reportReady);assert(stops==1&&destroys==1);}
  {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);rejects=0;NativeIshtarTouch::timerFired(&d,nullptr);assert(polls==1&&d.faulted&&!d.platformStarted);assert(!d.contacts.committed[0].down&&accepted.back()[1]==2);stop(d);}
  {Ftm5Io io={nullptr,ready,nullptr,unexpected};assert(ftm5_read_events(&io)==Ftm5NotReady);}
- std::puts("PASS real HID methods: pending-move stop, byte-identical lift retry, bounded rejected lift without commit, fault timer clear and runtime FTM5 reset");
+ {reset();NativeIshtarTouch d;IshtarTouchPlatform p;touch_contacts_init(&d.contacts);
+  d.reportReady=true;d.platform=&p;d.platformStarted=true;
+  p.callbacks={&d,NativeIshtarTouch::contact,NativeIshtarTouch::frame,NativeIshtarTouch::platformFault};
+  attached=false;pollFault=false;
+  for(unsigned i=0;i<100;++i)NativeIshtarTouch::timerFired(&d,nullptr);
+  assert(polls==100&&!submitted&&!d.contacts.count&&!d.faulted&&ishtar_touch_hid_stats[2]==100);
+  attached=true;registered=false;NativeIshtarTouch::timerFired(&d,nullptr);
+  assert(!references&&polls==101&&!submitted&&!d.contacts.count&&!d.faulted);
+  registered=true;NativeIshtarTouch::timerFired(&d,nullptr);
+  assert(submitted==1&&ishtar_touch_hid_stats[3]==1&&d.contacts.committed[0].down);
+  p.callbacks.contact(p.callbacks.context,0,false,0,0);p.callbacks.frame(p.callbacks.context);
+  assert(submitted==2&&!d.contacts.committed[0].down&&!references);
+  p.callbacks.contact(p.callbacks.context,0,true,7200,32000);
+  p.callbacks.contact(p.callbacks.context,0,true,7200,12500);
+  p.callbacks.contact(p.callbacks.context,0,false,0,0);
+  p.callbacks.frame(p.callbacks.context);
+  assert(accepted.size()==5 && accepted[2][1]==3 && accepted[2][5]==255 && accepted[2][6]==127);
+  assert(accepted[3][1]==3 && accepted[3][6]<127 && accepted[4][1]==2 && !d.contacts.count);
+  stop(d);}
+ std::puts("PASS real HID methods: pending-move stop, byte-identical lift retry, bounded rejected lift without commit, fault timer clear, runtime FTM5 reset, FIFO polling across late HID binding");
 }
 '''
 (OUT/'test-hid.cpp').write_text(shim+body+tests,newline='\n')

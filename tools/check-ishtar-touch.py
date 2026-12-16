@@ -20,7 +20,7 @@ REQUIRED = (
     '_ishtar_touch_platform_stop', '_ishtar_touch_platform_destroy',
     '_gpi_spi_exchange', '_ftm5_start', '_ftm5_read_events',
     '_touch_contacts_update', '_touch_contacts_prepare',
-    '_touch_contacts_commit', '_touch_contacts_release_all',
+    '_touch_contacts_commit', '_touch_contacts_release_all', '_ishtar_touch_hid_stats',
 )
 
 class Mapped(mmap.mmap):
@@ -78,7 +78,7 @@ def verify_original_bindings(report, native, symbols):
 def check(original, emitted, Image, args):
     abi = json.loads(args.abi.read_text())
     repair_sha256 = {
-        'IshtarTouchHid.cpp': '15accfe9c2b22f055b10d2c8609bbaec8dabc2564652f6f161a551b54896ea20',
+        'IshtarTouchHid.cpp': 'b9cbdc9bb8bdec53ed43ba5cb10a7c02cc3e63e6ac9345d6b9588755a4ee5b50',
         'IshtarTouchPlatform.cpp': '00deafdb80d31a9c2e189e1f7c7897f87c9306ec77d1c886d3e11b170b55e445',
         'Ftm5.c': 'e7c1133c28315883de4cda1230959cda4fc0dd69d8b2028af04b42751d52a26b',
     }
@@ -142,7 +142,7 @@ def check(original, emitted, Image, args):
     require(addon_report['gpu_addon_sha256'] == sha(Path('out/gpuaddon.bin')), 'GPU addon bytes drifted')
     require(addon_report['trust_cache_sha256'] == sha(Path('out/owner-trust.bundle')), 'owner trust bundle bytes drifted')
     return {'result': 'PASS', 'hardware_verified': False, 'input_driver_integrated': True,
-            'touch_repair': {'version': 2, 'result': 'PASS', 'source_sha256': repair_sha256,
+            'touch_repair': {'version': 3, 'result': 'PASS', 'source_sha256': repair_sha256,
                              'stop_lift_attempts': 3, 'runtime_ready_fault': True,
                              'preactivation_cleanup': True, 'own_clock_vote_rollback': True},
             'gpu_addon_report': addon_report, 'relocation_mode': report['relocation_mode'],
@@ -155,7 +155,7 @@ def check(original, emitted, Image, args):
             'required_functions': {name: hex(symbols[name]) for name in REQUIRED},
             'boot_argument': 'ishtar-touch=1', 'coordinate_maximum': [14400, 32000],
             'hid_coordinate_maximum': [32767, 32767], 'contacts': 10,
-            'data_mib': 256, 'root_partition': 'ios_root'}
+            'root_partition': 'ios_root'}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

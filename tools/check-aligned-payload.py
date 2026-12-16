@@ -13,7 +13,7 @@ import tomllib
 SEED_MIB = 2048
 BUILD = '24A446'
 SETUP = '143ac4dbe6141f523a9a1e4a192dce696cb2833aef16eb98c8ad50ce3f1fa2df'
-BASE_ARGS = ['debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'data-persist=2', 'smp=1', 'armcpu-edge=1', 'armcpu-spi-ipi=1', 'armcpu-self-ipi=1', 'cs-lazy=1', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'fb-gpu=1', 'dpu-scanout=2', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'sheng-aks=1', 'sheng-aks-sls=3', 'sheng-disable-watchdogd=1', 'sheng-lite=1', 'sheng-no-lc=1', 'ishtar-touch=1', 'ishtar-gpu-start=1', 'gpu-metal=1', 'vsync=60', 'vsync-fixed=1', 'cpufreq=4', 'cpufreq-boost=1', 'thermal=1', 'thermal-ms=100', 'gpu-dcvs=1', 'gpu-dcvs-display-top=1', 'gpu-preempt=2', 'build-tag=ishtar-perf-01', 'sheng-gpu-addon=1']
+BASE_ARGS = ['debug=0x14e', 'kt_fixed_zones=120', '-no_slto_panic', 'use_contiguous_hint=0', 'native-source-storage=1', 'native-ufs-root=1', 'data-persist=2', 'smp=1', 'armcpu-edge=1', 'armcpu-spi-ipi=1', 'armcpu-self-ipi=1', 'cs-lazy=1', 'offline-mobile-graphics-load=1', 'offline-mobile-graphics-client=1', 'offline-iogpu-load=1', 'fb-gpu=1', 'dpu-scanout=2', 'offline-legacy-register=1', 'offline-legacy-gop=1', 'offline-legacy-unit-scale=3', 'offline-legacy-pm=1', 'offline-legacy-validate=1', 'offline-legacy-transfer=1', 'offline-legacy-cpu-present=1', 'offline-legacy-phase=4', 'offline-key-events=1', 'dk=0', 'sheng-aks=1', 'sheng-aks-sls=3', 'sheng-disable-watchdogd=1', 'sheng-lite=1', 'sheng-no-lc=1', 'ishtar-touch=1', 'ishtar-gpu-start=1', 'gpu-metal=1', 'vsync=60', 'vsync-fixed=1', 'cpufreq=4', 'cpufreq-boost=1', 'thermal=1', 'thermal-ms=100', 'gpu-dcvs=1', 'gpu-dcvs-display-top=1', 'gpu-preempt=2', 'gop-direct-pipeline=0', 'early-retire=0', 'build-tag=ishtar-desk1', 'sheng-gpu-addon=1']
 
 EXPECTED_DIRS = [
     ('containers', '0:0:755'),
@@ -154,7 +154,7 @@ def audit_metadata(payload, base, addon_report):
 def audit_config(config, args):
     assert config['boot']['default'] == 'xnu'
     entries = config['entry']
-    assert len(entries) == 6 and {e['id'] for e in entries} == {'xnu', 'xnu-blit', 'xnu-diag', 'xnu-cpu', 'reset', 'shutdown'}
+    assert len(entries) == 8 and {e['id'] for e in entries} == {'xnu', 'xnu-blit', 'xnu-diag', 'xnu-cpu', 'xnu-hid', 'xnu-battery', 'reset', 'shutdown'}
     blit = next(e for e in entries if e['id'] == 'xnu-blit')
     assert blit['type'] == 'xnu' and blit['path'] == 'Payloads/kernel.macho'
     assert 'dpu-scanout=0' in blit['args'].split() and 'fb-gpu=1' in blit['args'].split() and len(blit['args']) < 1000
@@ -166,9 +166,22 @@ def audit_config(config, args):
     assert diag['type'] == 'xnu' and diag['path'] == 'Payloads/kernel.macho'
     assert 'sheng-log=1' in diag['args'].split() and 'sheng-diag-export=240' in diag['args'].split()
     assert len(diag['args']) < 1000
+    assert {'ishtar-ui-observe=1', 'dpu-scanout=0'} <= set(diag['args'].split())
+    hid = next(e for e in entries if e['id'] == 'xnu-hid')
+    assert hid['args'].split() == [t for t in args if t != 'dk=0']
+    battery = next(e for e in entries if e['id'] == 'xnu-battery')
+    assert battery['args'].split() == args + ['ishtar-adsp=1']
+    for e in entries:
+        if e['type'] == 'xnu':
+            assert e['path'] == entry['path'] and e['initrd'] == entry['initrd']
+            tokens = e['args'].split()
+            assert len(e['args']) < 1000 and len({t.partition('=')[0] for t in tokens}) == len(tokens)
+            assert not any(t.startswith('ishtar-island=') for t in tokens)
+            assert ('ishtar-adsp=1' in tokens) == (e['id'] == 'xnu-battery')
     cpu = next(e for e in entries if e['id'] == 'xnu-cpu')
     assert cpu['type'] == 'xnu' and cpu['path'] == 'Payloads/kernel.macho'
     assert 'ishtar-gpu-start=1' not in cpu['args'].split() and 'gpu-metal=1' not in cpu['args'].split()
+    assert {'fb-gpu=0', 'dpu-scanout=0'} <= set(cpu['args'].split())
     assert next(e for e in entries if e['id'] == 'reset') == {'id': 'reset', 'title': 'Restart', 'type': 'action', 'action': 'reset'}
     assert next(e for e in entries if e['id'] == 'shutdown') == {'id': 'shutdown', 'title': 'Power off', 'type': 'action', 'action': 'shutdown'}
     assert all(not e.get('confirm_args') for e in entries)
