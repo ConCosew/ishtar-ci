@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: c65943170d863e4aeea7ec98cb9d0e6995cca807
+          ref: 79a7252737b7bbb6d79a18eeb5f6b24be2e93007
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -571,7 +571,7 @@ jobs:
           - Menu entries: `xnu` (DPU direct scanout + GPU blit + DCVS + sched + touch), `xnu-blit` (GPU blit, no DPU flip), `xnu-diag` (UFS log + diag export), `xnu-cpu` (CPU GOP fallback).
           - Temporary `fastboot boot` only; Android `userdata` (`sda30`) untouched. `hardware_verified: false`.
           NOTES
-          gh release create "$TAG" --repo ConCosew/ishtar-device --target c65943170d863e4aeea7ec98cb9d0e6995cca807 --title "Smoothness, tear-free & touch fix $TAG" --notes-file release-notes.md --prerelease --latest=false
+          gh release create "$TAG" --repo ConCosew/ishtar-device --target 79a7252737b7bbb6d79a18eeb5f6b24be2e93007 --title "Smoothness, tear-free & touch fix $TAG" --notes-file release-notes.md --prerelease --latest=false
           gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json --repo ConCosew/ishtar-device --clobber
           echo "published release $TAG"
       - name: Upload diagnostics artifact
