@@ -45,8 +45,17 @@ jobs:
           path: ishtar-ci
           persist-credentials: 'false'
           ref: ${{ github.sha }}
-      - name: Run five independent host regressions
-        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report
+      - name: Check out UniXNU's IPSW reader for range tests
+        uses: actions/checkout@v4
+        with:
+          repository: ConCosew/ishtar-unixnu
+          ref: e692d6d50916bceaf9d85d6d738c25f568493689
+          token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
+          path: unixnu
+          fetch-depth: 1
+          persist-credentials: 'false'
+      - name: Run six independent host regressions
+        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report --unixnu unixnu
   checkpoint:
     if: inputs.mode != 'checks'
     runs-on: macos-26
@@ -105,8 +114,8 @@ jobs:
           path: ishtar-ci
           persist-credentials: 'false'
           ref: ${{ github.sha }}
-      - name: Run five independent host regressions
-        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report
+      - name: Run six independent host regressions
+        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report --unixnu unixnu
       - name: Fingerprint pinned GPU source trees
         id: gpu-inputs
         working-directory: unixnu

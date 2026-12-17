@@ -12,6 +12,7 @@ from pathlib import Path
 p = argparse.ArgumentParser()
 p.add_argument('--kit', required=True, type=Path)
 p.add_argument('--out', required=True, type=Path)
+p.add_argument('--unixnu', required=True, type=Path)
 a = p.parse_args()
 tools = Path(__file__).resolve().parent
 board = tomllib.loads((a.kit.parent / 'board.toml').read_text())
@@ -25,12 +26,16 @@ if hashlib.sha256(hid).hexdigest() not in (tools / 'check-ishtar-touch.py').read
 
 def run(test):
     name, out = test
+    if name == 'ipsw-range':
+        subprocess.run([sys.executable, tools / 'test-ipsw-range.py', '--unixnu', a.unixnu,
+                        '--out', a.out / out], check=True)
+        return
     kit = a.kit / 'touch' if name == 'touch-repair' else a.kit
     subprocess.run([sys.executable, tools / f'test-{name}.py', '--kit', kit, '--out', a.out / out], check=True)
 
 
 tests = [('ui-observe', 'ui-observe-host'), ('touch-repair', 'touch-host'), ('ishtar-battery', 'battery-host'),
-         ('gpu-ready', 'gpu-ready-host'), ('ishtar-sched', 'sched-host')]
+         ('gpu-ready', 'gpu-ready-host'), ('ishtar-sched', 'sched-host'), ('ipsw-range', 'ipsw-range-host')]
 with ThreadPoolExecutor(max_workers=3) as pool:
     list(pool.map(run, tests))
-print('All five host checks passed. No device was booted.')
+print('All six host checks passed. No device was booted.')
