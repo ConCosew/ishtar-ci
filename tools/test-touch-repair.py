@@ -4,6 +4,7 @@ import subprocess
 import json
 import hashlib
 import argparse
+import plistlib
 ROOT=Path(__file__).resolve().parent
 parser=argparse.ArgumentParser()
 parser.add_argument('--kit',type=Path,default=ROOT/'stage/device/package/touch')
@@ -13,6 +14,14 @@ KIT=args.kit.resolve()
 OUT=args.out.resolve()
 OUT.mkdir(parents=True,exist_ok=True)
 source=(KIT/'IshtarTouchHid.cpp').read_text()
+xml=source.split('personality[] = R"xml(',1)[1].split(')xml";',1)[0]
+rule,=plistlib.loads(('<plist version="1.0">'+xml+'</plist>').encode())
+assert rule['IOClass']=='IOHIDEventDriver' and rule['IOProviderClass']=='IOHIDInterface'
+assert rule['IOPropertyMatch']=={'Product':'Ishtar Touch Screen'} and rule['Transport']=='SPI'
+page,usage=rule['DeviceUsagePage'],rule['DeviceUsage']
+assert (page,usage)==(13,4) and f'0x05,0x{page:02x},0x09,0x{usage:02x},0xa1,0x01,0x85,0x03' in source
+assert source.index('bool added = registerIshtarDigitizer()') < source.index('device->start(provider)')
+print('PASS SPI touchscreen personality and Report 3 usage')
 body=source.split('    IOWorkLoop *inputLoop = nullptr;',1)[1].split('\npublic:',1)[0]
 body='    IOWorkLoop *inputLoop = nullptr;'+body
 shim=r'''#define KERNEL 1

@@ -78,7 +78,7 @@ def verify_original_bindings(report, native, symbols):
 def check(original, emitted, Image, args):
     abi = json.loads(args.abi.read_text())
     repair_sha256 = {
-        'IshtarTouchHid.cpp': 'b9cbdc9bb8bdec53ed43ba5cb10a7c02cc3e63e6ac9345d6b9588755a4ee5b50',
+        'IshtarTouchHid.cpp': '012368177c8bc6092dcca4529a3fc1466e971ee53ed724ab11ad8246de99583d',
         'IshtarTouchPlatform.cpp': '00deafdb80d31a9c2e189e1f7c7897f87c9306ec77d1c886d3e11b170b55e445',
         'Ftm5.c': 'e7c1133c28315883de4cda1230959cda4fc0dd69d8b2028af04b42751d52a26b',
     }
@@ -102,6 +102,9 @@ def check(original, emitted, Image, args):
     symbols = {name: address for address, names in native.symbols().items() for name in names}
     for name in REQUIRED:
         require(name in symbols, 'missing touch function: ' + name)
+    require(emitted.find(b'ishtar-touch: SPI digitizer personality added=') >= 0 and
+            emitted.find(b'<key>Product</key><string>Ishtar Touch Screen</string>') >= 0,
+            'Missing board-specific SPI touchscreen rule in emitted kernel')
     late = symbols.get('_native_legacy_display_late_probe')
     require(late is not None, 'late IOBSD display entry missing')
     require(symbols['_native_ishtar_touch_start'] in set(branches(function(native, late), late)),
@@ -143,6 +146,7 @@ def check(original, emitted, Image, args):
     require(addon_report['trust_cache_sha256'] == sha(Path('out/owner-trust.bundle')), 'owner trust bundle bytes drifted')
     return {'result': 'PASS', 'hardware_verified': False, 'input_driver_integrated': True,
             'touch_repair': {'version': 3, 'result': 'PASS', 'source_sha256': repair_sha256,
+                             'spi_digitizer_rule_emitted': True,
                              'stop_lift_attempts': 3, 'runtime_ready_fault': True,
                              'preactivation_cleanup': True, 'own_clock_vote_rollback': True},
             'gpu_addon_report': addon_report, 'relocation_mode': report['relocation_mode'],

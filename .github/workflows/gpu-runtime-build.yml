@@ -2,6 +2,11 @@ name: ishtar-desktop-build
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'checks = Linux host tests only, image = full macOS build and release'
+        type: choice
+        options: [image, checks]
+        default: image
       xcode:
         description: Xcode version
         type: string
@@ -15,10 +20,35 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ishtar-desktop-${{ github.ref }}
+  group: ishtar-desktop-${{ github.ref }}-${{ inputs.mode }}
   cancel-in-progress: false
 jobs:
+  checks:
+    if: inputs.mode == 'checks'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out the private device repository
+        uses: actions/checkout@v4
+        with:
+          repository: ConCosew/ishtar-device
+          ref: e1b0be8b7cf156a30f5cf1bc511211c3298b2598
+          token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
+          path: device
+          persist-credentials: 'false'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check out this workflow's tools
+        uses: actions/checkout@v4
+        with:
+          path: ishtar-ci
+          persist-credentials: 'false'
+          ref: ${{ github.sha }}
+      - name: Run five independent host regressions
+        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report
   checkpoint:
+    if: inputs.mode != 'checks'
     runs-on: macos-26
     timeout-minutes: 300
     env:
@@ -37,21 +67,24 @@ jobs:
       UNIXNU_KERNELCACHE: ${{ github.workspace }}/unixnu/out/ipsw/24A446/kernelcache.decompressed
       DUMP_CONTEXT: 'false'
       XNU_UBSAN_MINIMAL_RUNTIME: DEBUG
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: submodule.fetchJobs
+      GIT_CONFIG_VALUE_0: '4'
     steps:
       - name: Check out the private UniXNU build tree
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-unixnu
-          ref: 93f93978af321d261222d6ed3323b57028bf4abc
+          ref: 5ed368a99468b3668c853d052f8508b5105414ef
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: unixnu
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: 'false'
       - name: Check out the private device repository
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: f9ad09c748eca2310229f88ad62e45d2cf49b7e2
+          ref: e1b0be8b7cf156a30f5cf1bc511211c3298b2598
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -72,34 +105,35 @@ jobs:
           path: ishtar-ci
           persist-credentials: 'false'
           ref: ${{ github.sha }}
-      - name: Regress actual live observer and framebuffer ownership
+      - name: Run five independent host regressions
+        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report
+      - name: Fingerprint pinned GPU source trees
+        id: gpu-inputs
+        working-directory: unixnu
         run: |
-          python3 ishtar-ci/tools/test-ui-observe.py --kit device/package --out p4-report/ui-observe-host
-      - name: Regress repaired touch queue and reset paths
-        run: |
-          python3 ishtar-ci/tools/test-touch-repair.py --kit device/package/touch --out p4-report/touch-host
-      - name: Test battmgr conversion and cable removal with simulated DSP responses
-        run: python3 ishtar-ci/tools/test-ishtar-battery.py --kit device/package --out p4-report/battery-host
-      - name: Regress GPU readiness gates
-        run: |
-          python3 ishtar-ci/tools/test-gpu-ready.py --kit device/package --out p4-report/gpu-ready-host
-      - name: Regress SM8550 CPUFreq and TSENS thermal host tests
-        run: |
-          python3 ishtar-ci/tools/test-ishtar-sched.py --kit device/package --out p4-report/sched-host
+          set -euo pipefail
+          # Extend the exact v2 key outside the known Xcode 26.6 and driver input set.
+          pins=$(git ls-tree -r HEAD -- drivers/AdrenoMetal drivers/Adreno740 kits/AdrenoPM4 patches/mesa scripts/make-gpu-addon.py scripts/requirements-adreno-compiler.txt scripts/kernel_target.py | shasum -a 256 | cut -d' ' -f1)
+          suffix="-$pins-$(xcodebuild -version | shasum -a 256 | cut -d' ' -f1)"
+          if [[ "$pins" == 8939fa7cae2fab4a1dcf35e1aa6504fccb4b9c971356abe746f83c5109b650cb && "$(xcodebuild -version | head -1)" == 'Xcode 26.6' ]]; then suffix=''; fi
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+      - name: Restore cached iPhone-safe GPU userspace addon
+        id: gpu-addon-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            unixnu/out/gpuaddon.bin
+            unixnu/build/adreno-metal-plugin27/trust.json
+          key: ishtar-gpu-addon-ios27-v2-${{ hashFiles('unixnu/scripts/data/adreno-compiler-inputs.json', 'unixnu/scripts/data/gpu-metal-vulkan-inputs.json', 'ishtar-ci/tools/patch-adreno-metal-iphone.py', 'ishtar-ci/tools/harden-metal-bridge-objcopy.py', 'unixnu/scripts/build-turnip-darwin.py', 'unixnu/scripts/build-adreno-metal-bridge.py', 'unixnu/scripts/build-adreno-metal-plugin.py', 'unixnu/scripts/rust-pac-rewrite.py') }}${{ steps.gpu-inputs.outputs.suffix }}
       - name: Host tools
         run: |
           set -euo pipefail
           mkdir -p p4-report
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q llvm lld meson ninja bison glslang spirv-tools shaderc mtools dtc unifdef
-          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix spirv-tools)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix shaderc)/bin" >> "$GITHUB_PATH"
-          rustup toolchain install 1.98.0 --profile minimal
-          rustup component add rust-src --toolchain 1.98.0
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q llvm lld ninja mtools dtc unifdef
           sw_vers >> p4-report/host.txt
           xcodebuild -version >> p4-report/host.txt
           df -h . >> p4-report/host.txt
-          for tool in glslangValidator spirv-val glslc dtc unifdef; do
+          for tool in dtc unifdef mcopy ninja; do
             command -v "$tool" || { echo "Required host tool missing: $tool"; exit 1; }
           done
       - name: Install pinned ipsw (verified)
@@ -208,190 +242,13 @@ jobs:
           size=$(stat -f%z out/ipsw/24A446/ishtar.dtb)
           echo "live FDT: $size bytes sha256 $(shasum -a 256 out/ipsw/24A446/ishtar.dtb | cut -d' ' -f1)" | tee ../p4-report/inputs.txt
           test "$size" = "901987"
-      - name: defconfig / fetch / ipsw fetch / AEA decrypt
+      - name: Fetch pinned sources, device tree and kernelcache
         working-directory: unixnu
         run: |
-          set -uo pipefail
+          set -euo pipefail
           ./unixnu defconfig ishtar_ios27_defconfig -D ../device 2>&1 | tee -a ../p4-report/build.log
           ./unixnu fetch -D ../device 2>&1 | tee -a ../p4-report/build.log
           ./unixnu ipsw fetch -D ../device 2>&1 | tee -a ../p4-report/build.log
-          ./unixnu ipsw fetch OS Cryptex1,SystemOS -D ../device 2>&1 | tee -a ../p4-report/build.log
-          python3 - <<'PY' 2>&1 | tee -a ../p4-report/build.log
-          import sys
-          sys.path.insert(0, 'scripts')
-          from unixnu.ipsw import decrypt_aea
-          from pathlib import Path
-          for n in ('043-69909-664.dmg.aea', '043-68526-711.dmg.aea'):
-              p = Path('out/ipsw/24A446') / n
-              print('decrypt', n, p.is_file())
-              if p.is_file():
-                  print(' -> decrypted', decrypt_aea(p).name)
-          PY
-      - name: T5 owner root policies + T6 trust bundle
-        working-directory: unixnu
-        run: |
-          set -euo pipefail
-          git submodule update --init --depth 1 -- kits/VerifiedRoot 2>&1 | tee -a ../p4-report/build.log
-          KEYS=build/verified-root-host/keys
-          mkdir -p "$KEYS"
-          openssl genrsa -out "$KEYS/owner.pem" 3072 2>/dev/null
-          openssl rsa -in "$KEYS/owner.pem" -pubout -out "$KEYS/owner-public.pem" 2>/dev/null
-          OPENSSL_PREFIX=$(brew --prefix openssl@3 2>/dev/null || brew --prefix openssl)
-          xcrun clang -std=c11 -Wall -Wextra -Werror -dynamiclib \
-            -I kits/VerifiedRoot/include -I "$OPENSSL_PREFIX/include" \
-            kits/VerifiedRoot/src/verified_root.c kits/VerifiedRoot/tests/openssl_provider.c \
-            -L "$OPENSSL_PREFIX/lib" -lcrypto \
-            -o build/verified-root-host/verified-root.dylib 2>&1 | tee -a ../p4-report/build.log
-          OUT=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/tree/build/verified-root-24A446
-          python3 ../device/scripts/build-root-policies.py --unixnu . --profile ios-27.0.1-24A446 \
-            --out "$OUT" 2>&1 | tee -a ../p4-report/build.log
-          python3 ../device/scripts/build-trust-bundle.py --ipsw-cache out/ipsw/24A446 2>&1 | tee -a ../p4-report/build.log
-          for n in OS SystemOS; do
-            for f in manifest.bin trusted-key.bin verification.json hashes.bin; do
-              test -f "$OUT/$n/$f" || { echo "MISSING $n/$f"; exit 1; }
-            done
-          done
-          echo "T5/T6 PASS" | tee -a ../p4-report/build.log
-      - name: Build ishtar iPhone wallpaper overlay
-        working-directory: unixnu
-        run: |
-          set -euo pipefail
-          IMG=$(ls out/ipsw/24A446/043-69909-664.dmg)
-          test -s "$IMG"
-          MOUNT=$(mktemp -d "$RUNNER_TEMP/ishtar-osroot.XXXXXX")
-          trap 'hdiutil detach "$MOUNT" -force >/dev/null 2>&1 || true; rmdir "$MOUNT" 2>/dev/null || true' EXIT
-          hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint "$MOUNT" "$IMG"
-          OUT="$GITHUB_WORKSPACE/p4-report"
-          rm -rf "$OUT/wallpaper"
-          python3 ../device/scripts/make-iphone-wallpaper-overlay.py "$MOUNT" "$OUT/wallpaper"
-          test -s ../p4-report/wallpaper/DefaultWallpapers~iphone.plist
-          test -s ../p4-report/wallpaper/Collections/Personal.wallpaperCollection/Wallpapers/9000.Personal.wallpaper/Wallpaper.plist
-      - name: Restore cached iPhone-safe GPU userspace addon
-        id: gpu-addon-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            unixnu/out/gpuaddon.bin
-            unixnu/build/adreno-metal-plugin27/trust.json
-          key: ishtar-gpu-addon-ios27-v2-${{ hashFiles('unixnu/scripts/data/adreno-compiler-inputs.json', 'unixnu/scripts/data/gpu-metal-vulkan-inputs.json', 'ishtar-ci/tools/patch-adreno-metal-iphone.py', 'ishtar-ci/tools/harden-metal-bridge-objcopy.py', 'unixnu/scripts/build-turnip-darwin.py', 'unixnu/scripts/build-adreno-metal-bridge.py', 'unixnu/scripts/build-adreno-metal-plugin.py', 'unixnu/scripts/rust-pac-rewrite.py') }}
-          restore-keys: |
-            ishtar-gpu-addon-ios27-v2-
-      - name: Fetch pinned Mesa and metal2vulkan
-        if: steps.gpu-addon-cache.outputs.cache-matched-key == ''
-        working-directory: unixnu
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, subprocess, time
-          from pathlib import Path
-          ROOT = Path('.')
-          pins = json.loads((ROOT / 'scripts/data/adreno-compiler-inputs.json').read_text())
-          tr = json.loads((ROOT / 'scripts/data/gpu-metal-vulkan-inputs.json').read_text())['translator']
-          def checkout(path, pin):
-              if not path.exists():
-                  path.mkdir(parents=True)
-                  subprocess.run(['git', 'init', '-q', str(path)], check=True)
-                  url = pin.get('mirror', pin['repository'])
-                  for attempt in range(1, 6):
-                      res = subprocess.run(['git', '-C', str(path), 'fetch', '--depth=1', url, pin['commit']])
-                      if res.returncode == 0:
-                          break
-                      if attempt == 5:
-                          raise subprocess.CalledProcessError(res.returncode, res.args)
-                      time.sleep(5)
-                  subprocess.run(['git', '-C', str(path), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
-                  return True
-              got = subprocess.check_output(['git', '-C', str(path), 'rev-parse', 'HEAD'], text=True).strip()
-              if got != pin['commit']:
-                  raise SystemExit(f'{path}: {got} != {pin["commit"]}')
-              return False
-          fresh = checkout(ROOT / '.cache/mesa-work', pins['mesa'])
-          if fresh:
-              for patch in pins['patches']:
-                  subprocess.run(['git', '-C', str((ROOT / '.cache/mesa-work').resolve()), 'apply', str((ROOT / patch).resolve())], check=True)
-          checkout(ROOT / '.cache/gpu-reference/metal2vulkan', tr)
-          print('pinned Mesa and metal2vulkan ready')
-          PY
-      - name: Build iPhone-safe GPU userspace addon
-        if: steps.gpu-addon-cache.outputs.cache-matched-key == ''
-        working-directory: unixnu
-        run: |
-          set -euo pipefail
-          for d in kits/AdrenoPM4 drivers/Adreno740 drivers/AdrenoMetal; do
-            for attempt in 1 2 3 4 5; do
-              if git submodule update --init --depth 1 "$d"; then
-                break
-              fi
-              if [ "$attempt" -eq 5 ]; then
-                exit 1
-              fi
-              sleep 5
-            done
-          done
-          python3 ../ishtar-ci/tools/patch-adreno-metal-iphone.py drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm
-          python3 ../ishtar-ci/tools/harden-metal-bridge-objcopy.py .
-          mkdir -p .cache/mesa-tools/bin
-          ln -sf "$(brew --prefix bison)/bin/bison" .cache/mesa-tools/bin/bison
-          python3 -m venv .cache/mesa-venv
-          .cache/mesa-venv/bin/python -m pip install -r scripts/requirements-adreno-compiler.txt
-          rm -rf build/mesa-tu-ios27 build/adreno-metal-plugin27 out/gpuaddon.bin
-          python3 scripts/build-turnip-darwin.py --target ios27
-          python3 scripts/build-adreno-metal-plugin.py --target ios27 --no-replay
-          mkdir -p out
-          ADRENO_PLUGIN_DIR=build/adreno-metal-plugin27 python3 scripts/make-gpu-addon.py --publish --no-daemon out/gpuaddon.bin
-          test -s out/gpuaddon.bin
-      - name: Save cached iPhone-safe GPU userspace addon
-        if: steps.gpu-addon-cache.outputs.cache-matched-key == ''
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            unixnu/out/gpuaddon.bin
-            unixnu/build/adreno-metal-plugin27/trust.json
-          key: ${{ steps.gpu-addon-cache.outputs.cache-primary-key }}
-      - name: Add ishtar wallpaper overlay to GPU addon
-        working-directory: unixnu
-        run: |
-          set -euo pipefail
-          python3 ../ishtar-ci/tools/append-wallpaper-addon.py --addon out/gpuaddon.bin \
-            --wallpaper-dir ../p4-report/wallpaper \
-            --report ../p4-report/wallpaper-addon.json
-      - name: Build GPU owner trust bundle
-        working-directory: unixnu
-        run: |
-          set -euo pipefail
-          ./unixnu ipsw fetch StaticTrustCache Cryptex1,SystemTrustCache Cryptex1,AppTrustCache -D ../device > ../p4-report/trust-paths.txt
-          python3 - <<'PYEOF'
-          import re, subprocess
-          from pathlib import Path
-          lines = Path('../p4-report/trust-paths.txt').read_text().splitlines()
-          trust = [l for l in lines if re.fullmatch(r'/[^ ]+\.(trustcache|im4p)', l)]
-          if not trust:
-              raise SystemExit('no IPSW trust modules found')
-          subprocess.run(['python3', 'scripts/bundle-ipsw-trust.py', 'out/original-trust.bundle', *trust], check=True)
-          PYEOF
-          python3 - <<'PY'
-          import hashlib, json, subprocess
-          from pathlib import Path
-          t = json.loads(Path('build/adreno-metal-plugin27/trust.json').read_text())
-          hashes = [t['cdhash'], t['turnip_cdhash']]
-          if t.get('daemon_cdhash'):
-              hashes.append(t['daemon_cdhash'])
-          subprocess.run(['python3', 'scripts/trust-append-module.py', 'out/original-trust.bundle', 'out/owner-trust.bundle', *hashes], check=True)
-          addon = Path('out/gpuaddon.bin')
-          trust = Path('out/owner-trust.bundle')
-          report = {
-              'result': 'PASS',
-              'hardware_verified': False,
-              'ipad_quartzcore_patched': True,
-              'gpu_addon_bytes': addon.stat().st_size,
-              'gpu_addon_sha256': hashlib.file_digest(addon.open('rb'), 'sha256').hexdigest(),
-              'trust_cache_bytes': trust.stat().st_size,
-              'trust_cache_sha256': hashlib.file_digest(trust.open('rb'), 'sha256').hexdigest(),
-          }
-          Path('../p4-report/gpu-addon-report.json').write_text(json.dumps(report, indent=2) + '\n')
-          print(json.dumps(report, indent=2))
-          PY
-          test -s out/owner-trust.bundle
       - name: Stage offline GPU firmware and vendor GMU OPPs
         working-directory: unixnu
         run: |
@@ -463,16 +320,188 @@ jobs:
           test "$(shasum -a 256 drivers/GopFramebuffer/NativeGOPPresenter.cpp | cut -d' ' -f1)" = 83ae099a09d5cc5b1472d9853c074fdfb5bcbb8f3216ad66cea4979d81bd6e7d
           python3 ../ishtar-ci/tools/apply-ishtar-display-tear-fix.py --root . | tee -a ../p4-report/build.log
           test "$(shasum -a 256 drivers/GopFramebuffer/NativeLegacyDisplay.cpp | cut -d' ' -f1)" = 927298e6a4cb30fe488d712e40163b2ef59b337584188a02c3a4b1b97d1011c8
+      - name: Overlap XNU compile records with OS and SystemOS preparation
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          export XNU_EXTRA_CFLAGS="${XNU_EXTRA_CFLAGS:--Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding} -DISHTAR_RTC_MATCH_ONLY=1"
+          python3 -u ../ishtar-ci/tools/prepare-ishtar-build.py 2>&1 | tee -a ../p4-report/build.log
+      - name: T5 owner root policies + T6 trust bundle
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 -- kits/VerifiedRoot 2>&1 | tee -a ../p4-report/build.log
+          KEYS=build/verified-root-host/keys
+          mkdir -p "$KEYS"
+          openssl genrsa -out "$KEYS/owner.pem" 3072 2>/dev/null
+          openssl rsa -in "$KEYS/owner.pem" -pubout -out "$KEYS/owner-public.pem" 2>/dev/null
+          OPENSSL_PREFIX=$(brew --prefix openssl@3 2>/dev/null || brew --prefix openssl)
+          xcrun clang -std=c11 -Wall -Wextra -Werror -dynamiclib \
+            -I kits/VerifiedRoot/include -I "$OPENSSL_PREFIX/include" \
+            kits/VerifiedRoot/src/verified_root.c kits/VerifiedRoot/tests/openssl_provider.c \
+            -L "$OPENSSL_PREFIX/lib" -lcrypto \
+            -o build/verified-root-host/verified-root.dylib 2>&1 | tee -a ../p4-report/build.log
+          OUT=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/tree/build/verified-root-24A446
+          python3 ../device/scripts/build-root-policies.py --unixnu . --profile ios-27.0.1-24A446 \
+            --out "$OUT" 2>&1 | tee -a ../p4-report/build.log
+          python3 ../device/scripts/build-trust-bundle.py --ipsw-cache out/ipsw/24A446 2>&1 | tee -a ../p4-report/build.log
+          for n in OS SystemOS; do
+            for f in manifest.bin trusted-key.bin verification.json hashes.bin; do
+              test -f "$OUT/$n/$f" || { echo "MISSING $n/$f"; exit 1; }
+            done
+          done
+          echo "T5/T6 PASS" | tee -a ../p4-report/build.log
       - name: Build kernel
         working-directory: unixnu
         run: |
-          set -uo pipefail
+          set -euo pipefail
           test -s "$UNIXNU_KERNELCACHE" || { echo "FATAL: local kernelcache missing: $UNIXNU_KERNELCACHE"; exit 1; }
           export XNU_EXTRA_CFLAGS="${XNU_EXTRA_CFLAGS:--Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding} -DISHTAR_RTC_MATCH_ONLY=1"
           ./unixnu build kernel -D ../device 2>&1 | tee -a ../p4-report/build.log
           K=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/kernel/kernel.macho
           test -f "$K" || { echo "kernel.macho MISSING"; exit 1; }
           echo "kernel.macho $(stat -f%z "$K") bytes sha256 $(shasum -a 256 "$K" | cut -d' ' -f1)" | tee -a ../p4-report/artifacts.txt
+      - name: Build ishtar iPhone wallpaper overlay
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          IMG=$(ls out/ipsw/24A446/043-69909-664.dmg)
+          test -s "$IMG"
+          MOUNT=$(mktemp -d "$RUNNER_TEMP/ishtar-osroot.XXXXXX")
+          trap 'hdiutil detach "$MOUNT" -force >/dev/null 2>&1 || true; rmdir "$MOUNT" 2>/dev/null || true' EXIT
+          hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint "$MOUNT" "$IMG"
+          OUT="$GITHUB_WORKSPACE/p4-report"
+          rm -rf "$OUT/wallpaper"
+          python3 ../device/scripts/make-iphone-wallpaper-overlay.py "$MOUNT" "$OUT/wallpaper"
+          test -s ../p4-report/wallpaper/DefaultWallpapers~iphone.plist
+          test -s ../p4-report/wallpaper/Collections/Personal.wallpaperCollection/Wallpapers/9000.Personal.wallpaper/Wallpaper.plist
+      - name: Install GPU compiler tools only on a cache miss
+        if: steps.gpu-addon-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q meson bison glslang spirv-tools shaderc
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix spirv-tools)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix shaderc)/bin" >> "$GITHUB_PATH"
+          rustup toolchain install 1.98.0 --profile minimal
+          rustup component add rust-src --toolchain 1.98.0
+          for tool in glslangValidator spirv-val glslc; do command -v "$tool"; done
+      - name: Fetch pinned Mesa and metal2vulkan
+        if: steps.gpu-addon-cache.outputs.cache-hit != 'true'
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, subprocess, time
+          from pathlib import Path
+          ROOT = Path('.')
+          pins = json.loads((ROOT / 'scripts/data/adreno-compiler-inputs.json').read_text())
+          tr = json.loads((ROOT / 'scripts/data/gpu-metal-vulkan-inputs.json').read_text())['translator']
+          def checkout(path, pin):
+              if not path.exists():
+                  path.mkdir(parents=True)
+                  subprocess.run(['git', 'init', '-q', str(path)], check=True)
+                  url = pin.get('mirror', pin['repository'])
+                  for attempt in range(1, 6):
+                      res = subprocess.run(['git', '-C', str(path), 'fetch', '--depth=1', url, pin['commit']])
+                      if res.returncode == 0:
+                          break
+                      if attempt == 5:
+                          raise subprocess.CalledProcessError(res.returncode, res.args)
+                      time.sleep(5)
+                  subprocess.run(['git', '-C', str(path), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
+                  return True
+              got = subprocess.check_output(['git', '-C', str(path), 'rev-parse', 'HEAD'], text=True).strip()
+              if got != pin['commit']:
+                  raise SystemExit(f'{path}: {got} != {pin["commit"]}')
+              return False
+          fresh = checkout(ROOT / '.cache/mesa-work', pins['mesa'])
+          if fresh:
+              for patch in pins['patches']:
+                  subprocess.run(['git', '-C', str((ROOT / '.cache/mesa-work').resolve()), 'apply', str((ROOT / patch).resolve())], check=True)
+          checkout(ROOT / '.cache/gpu-reference/metal2vulkan', tr)
+          print('pinned Mesa and metal2vulkan ready')
+          PY
+      - name: Build iPhone-safe GPU userspace addon
+        if: steps.gpu-addon-cache.outputs.cache-hit != 'true'
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          for d in kits/AdrenoPM4 drivers/Adreno740 drivers/AdrenoMetal; do
+            for attempt in 1 2 3 4 5; do
+              if git submodule update --init --depth 1 "$d"; then
+                break
+              fi
+              if [ "$attempt" -eq 5 ]; then
+                exit 1
+              fi
+              sleep 5
+            done
+          done
+          python3 ../ishtar-ci/tools/patch-adreno-metal-iphone.py drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm
+          python3 ../ishtar-ci/tools/harden-metal-bridge-objcopy.py .
+          mkdir -p .cache/mesa-tools/bin
+          ln -sf "$(brew --prefix bison)/bin/bison" .cache/mesa-tools/bin/bison
+          python3 -m venv .cache/mesa-venv
+          .cache/mesa-venv/bin/python -m pip install -r scripts/requirements-adreno-compiler.txt
+          rm -rf build/mesa-tu-ios27 build/adreno-metal-plugin27 out/gpuaddon.bin
+          python3 scripts/build-turnip-darwin.py --target ios27
+          python3 scripts/build-adreno-metal-plugin.py --target ios27 --no-replay
+          mkdir -p out
+          ADRENO_PLUGIN_DIR=build/adreno-metal-plugin27 python3 scripts/make-gpu-addon.py --publish --no-daemon out/gpuaddon.bin
+          test -s out/gpuaddon.bin
+      - name: Save cached iPhone-safe GPU userspace addon
+        if: steps.gpu-addon-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            unixnu/out/gpuaddon.bin
+            unixnu/build/adreno-metal-plugin27/trust.json
+          key: ${{ steps.gpu-addon-cache.outputs.cache-primary-key }}
+      - name: Add ishtar wallpaper overlay to GPU addon
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          python3 ../ishtar-ci/tools/append-wallpaper-addon.py --addon out/gpuaddon.bin \
+            --wallpaper-dir ../p4-report/wallpaper \
+            --report ../p4-report/wallpaper-addon.json
+      - name: Build GPU owner trust bundle
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          ./unixnu ipsw fetch StaticTrustCache Cryptex1,SystemTrustCache Cryptex1,AppTrustCache -D ../device > ../p4-report/trust-paths.txt
+          python3 - <<'PYEOF'
+          import re, subprocess
+          from pathlib import Path
+          lines = Path('../p4-report/trust-paths.txt').read_text().splitlines()
+          trust = [l for l in lines if re.fullmatch(r'/[^ ]+\.(trustcache|im4p)', l)]
+          if not trust:
+              raise SystemExit('no IPSW trust modules found')
+          subprocess.run(['python3', 'scripts/bundle-ipsw-trust.py', 'out/original-trust.bundle', *trust], check=True)
+          PYEOF
+          python3 - <<'PY'
+          import hashlib, json, subprocess
+          from pathlib import Path
+          t = json.loads(Path('build/adreno-metal-plugin27/trust.json').read_text())
+          hashes = [t['cdhash'], t['turnip_cdhash']]
+          if t.get('daemon_cdhash'):
+              hashes.append(t['daemon_cdhash'])
+          subprocess.run(['python3', 'scripts/trust-append-module.py', 'out/original-trust.bundle', 'out/owner-trust.bundle', *hashes], check=True)
+          addon = Path('out/gpuaddon.bin')
+          trust = Path('out/owner-trust.bundle')
+          report = {
+              'result': 'PASS',
+              'hardware_verified': False,
+              'ipad_quartzcore_patched': True,
+              'gpu_addon_bytes': addon.stat().st_size,
+              'gpu_addon_sha256': hashlib.file_digest(addon.open('rb'), 'sha256').hexdigest(),
+              'trust_cache_bytes': trust.stat().st_size,
+              'trust_cache_sha256': hashlib.file_digest(trust.open('rb'), 'sha256').hexdigest(),
+          }
+          Path('../p4-report/gpu-addon-report.json').write_text(json.dumps(report, indent=2) + '\n')
+          print(json.dumps(report, indent=2))
+          PY
+          test -s out/owner-trust.bundle
       - name: Verify emitted kernel gates (touch, APFS, addon, RTC, observer, GPU, fastboot)
         working-directory: unixnu
         run: |
@@ -503,7 +532,7 @@ jobs:
               tail -80 "$f"
             fi
           done
-      - name: Build aligned fast-boot payload and add xnu-diag / xnu-cpu entries
+      - name: Build and verify the desktop boot menu and payload
         working-directory: unixnu
         run: |
           set -euo pipefail
@@ -534,11 +563,11 @@ jobs:
           cat > release-notes.md <<'NOTES'
           Xiaomi 13 Ultra (ishtar), iOS 27.0.1 24A446. Hardware verification pending.
           Original SpringBoard on every entry. No Data reset. Temporary boot only.
-          xnu uses the in-kernel HID route, xnu-hid keeps normal DriverKit matching.
+          xnu registers the ishtar SPI digitizer rule, xnu-hid keeps normal DriverKit matching.
           xnu-blit disables direct scanout. xnu-diag uses blit with on-screen diagnostics.
           xnu-cpu disables GPU startup. xnu-battery opts into existing ADSP handover only.
           NOTES
-          gh release create "$TAG" --repo ConCosew/ishtar-device --target f9ad09c748eca2310229f88ad62e45d2cf49b7e2 --title "Ishtar desktop candidate $TAG" --notes-file release-notes.md --prerelease --latest=false
+          gh release create "$TAG" --repo ConCosew/ishtar-device --target e1b0be8b7cf156a30f5cf1bc511211c3298b2598 --title "Ishtar desktop candidate $TAG" --notes-file release-notes.md --prerelease --latest=false
           gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json --repo ConCosew/ishtar-device --clobber
           echo "published release $TAG"
       - name: Upload diagnostics artifact
