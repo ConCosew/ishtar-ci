@@ -38,6 +38,10 @@ def main():
         '_coachz_modem_data_send',
         '_coachz_modem_data_receiver',
         '_ishtar_modem_validate_memory_map',
+        '_ishtar_mpss_ready',
+        '_ishtar_mpss_fifos',
+        '_ishtar_ipcrtr_channel',
+        '_qcom_qrtr_reset_peer',
         '_qcom_smem_partition',
         '_qcom_glink_init',
         '_qcom_glink_poll',
@@ -51,6 +55,8 @@ def main():
         b'AppleBasebandPCIInterface',
         b'AppleBasebandPCIMAVPDPManager',
         b'IPCRTR',
+        b'ishtar-bb: MPSS IPCRTR QRTR HELLO exchanged, bridge configured',
+        b'ishtar-bb: MPSS slave-kernel not ready, leaving GLINK untouched',
     )
 
     with args.kernel.open('rb') as f, helpers.Mapped(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
@@ -86,8 +92,19 @@ def main():
         assert dc_gap >= 0, f'__DATA_CONST overflow by {-dc_gap} bytes into {next_dc[2]}:{next_dc[3]}'
         assert dt_gap >= 0, f'__DATA overflow by {-dt_gap} bytes into {next_dt[2]}:{next_dt[3]}'
 
+    display = json.loads((args.tree / 'build/native-legacy-display/build-report.json').read_text())
+    sources = {}
+    for name in ('IshtarBasebandProbe.cpp', 'IshtarModemPlatform.c', 'IshtarModemPlatform.h',
+                 'QcomGlink.c', 'QcomGlink.h', 'QcomQrtr.c', 'QcomQrtr.h'):
+        rel = 'kits/ishtar/' + name
+        sources[name] = helpers.sha(args.tree / rel)
+        assert sources[name] == display['source_sha256'][rel], 'stale modem build input: ' + rel
+
     report = {
         'result': 'PASS',
+        'control_plane_source_sha256': sources,
+        'live_dtb_sha256': 'd9cef8508e1169ce235c3a895b0e79715c5668372a0980b04361228a45e4f7aa',
+        'runtime_handshake_verified': False,
         'hardware_verified': False,
         'kernel_sha256': helpers.sha(args.kernel),
         'qcom_baseband_build': qbb_report,

@@ -2,6 +2,7 @@
 """Compile and execute QcomBaseband model tests, QRTR host tests, and ishtar SM8550 modem platform tests."""
 import argparse
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -20,6 +21,7 @@ def main():
             '-I', str(args.kit),
             str(args.kit / 'tests/ishtar_baseband_host.c'),
             str(args.kit / 'IshtarModemPlatform.c'),
+            str(args.kit / 'QcomSmem.c'), str(args.kit / 'QcomSmp2p.c'), str(args.kit / 'QcomGlink.c'),
         ]),
         ('qrtr_host', [
             'clang', '-std=c11', '-Wall', '-Wextra',
@@ -35,9 +37,13 @@ def main():
     ]
     results = {}
     for name, cmd in tests:
-        exe = args.out / name
+        cmd[0] = os.environ.get('CC', cmd[0])
+        exe = args.out / (name + ('.exe' if os.name == 'nt' else ''))
         subprocess.run([*cmd, '-o', str(exe)], check=True)
-        run = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
+        run = subprocess.run([str(exe)], capture_output=True, text=True)
+        if run.returncode:
+            print(run.stdout + run.stderr, flush=True)
+            run.check_returncode()
         results[name] = {'status': 'PASS', 'stdout': run.stdout.strip()[:500]}
         print(f'HOST TEST PASS {name}: {run.stdout.strip()[:200]}')
 
