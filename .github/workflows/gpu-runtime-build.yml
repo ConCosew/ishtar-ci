@@ -1,4 +1,4 @@
-name: ishtar-desktop-build
+name: ishtar-desktop-radio-build
 on:
   workflow_dispatch:
     inputs:
@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: e1b0be8b7cf156a30f5cf1bc511211c3298b2598
+          ref: c1c940930e2d6d3b7da2f26c4a2089b6a4e27903
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -49,13 +49,20 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-unixnu
-          ref: e692d6d50916bceaf9d85d6d738c25f568493689
+          ref: 3225b15355183382d2faf1561bae1a8a43a5a03d
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: unixnu
           fetch-depth: 1
           persist-credentials: 'false'
-      - name: Run six independent host regressions
-        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report --unixnu unixnu
+      - name: Check out the pinned QcomBaseband host fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/QcomBaseband
+          ref: dd0199cf3300764ed52b23f4a47761f91fab21a2
+          path: qcom-baseband
+          persist-credentials: 'false'
+      - name: Run eight desktop and baseband host regressions
+        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report --unixnu unixnu --qbb qcom-baseband
   checkpoint:
     if: inputs.mode != 'checks'
     runs-on: macos-26
@@ -84,7 +91,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-unixnu
-          ref: e692d6d50916bceaf9d85d6d738c25f568493689
+          ref: 3225b15355183382d2faf1561bae1a8a43a5a03d
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: unixnu
           fetch-depth: 1
@@ -93,7 +100,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: e1b0be8b7cf156a30f5cf1bc511211c3298b2598
+          ref: c1c940930e2d6d3b7da2f26c4a2089b6a4e27903
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -114,8 +121,17 @@ jobs:
           path: ishtar-ci
           persist-credentials: 'false'
           ref: ${{ github.sha }}
-      - name: Run six independent host regressions
-        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report --unixnu unixnu
+      - name: Check out the pinned QcomBaseband host fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/QcomBaseband
+          ref: dd0199cf3300764ed52b23f4a47761f91fab21a2
+          path: qcom-baseband
+          persist-credentials: 'false'
+      - name: Run eight desktop and baseband host regressions
+        run: python3 ishtar-ci/tools/host-checks.py --kit device/package --out p4-report --unixnu unixnu --qbb qcom-baseband
+      - name: Validate integrated device record
+        run: python3 unixnu/scripts/porting-record.py check --device device
       - name: Fingerprint pinned GPU source trees
         id: gpu-inputs
         working-directory: unixnu
@@ -251,6 +267,7 @@ jobs:
           size=$(stat -f%z out/ipsw/24A446/ishtar.dtb)
           echo "live FDT: $size bytes sha256 $(shasum -a 256 out/ipsw/24A446/ishtar.dtb | cut -d' ' -f1)" | tee ../p4-report/inputs.txt
           test "$size" = "901987"
+          test "$(shasum -a 256 out/ipsw/24A446/ishtar.dtb | cut -d' ' -f1)" = d9cef8508e1169ce235c3a895b0e79715c5668372a0980b04361228a45e4f7aa
       - name: Fetch pinned sources, device tree and kernelcache
         working-directory: unixnu
         run: |
@@ -548,6 +565,7 @@ jobs:
           python3 ../ishtar-ci/tools/check-fastboot-fix.py --module-dir kits/XnuPrelink --kernel "$K" --addon out/gpuaddon.bin --report ../p4-report/fastboot-fix.json
           python3 ../ishtar-ci/tools/check-ishtar-sched.py --module-dir kits/XnuPrelink --kernel "$K" --report ../p4-report/sched-fix.json
           python3 ../ishtar-ci/tools/check-ishtar-perf-tear.py --module-dir kits/XnuPrelink --kernel "$K" --tree "$T" --report ../p4-report/perf-tear-fix.json
+          python3 ../ishtar-ci/tools/check-ishtar-baseband.py --module-dir kits/XnuPrelink --kernel "$K" --tree "$T" --report ../p4-report/baseband-fix.json
       - name: Save RELEASE symbol reference after kernel verification
         if: steps.reference-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -581,12 +599,18 @@ jobs:
         run: |
           set -euo pipefail
           python3 ../ishtar-ci/tools/repack-observer-boot.py --base ../p4-report/baseline-46044410042-boot.img --payload out/ishtar/ios-27.0.1-24A446/ishtar_ios27/payload/payload.img --output out/ishtar/ios-27.0.1-24A446/ishtar_ios27/boot/boot.img --report ../p4-report/boot-reuse.json
-      - name: Publish ishtar desktop candidate
+      - name: Verify baseband and desktop gates inside the final boot image
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          W=out/ishtar/ios-27.0.1-24A446/ishtar_ios27
+          python3 ../ishtar-ci/tools/check-baseband-image.py --boot "$W/boot/boot.img" --payload-dir "$W/payload" --tree "$W/tree" --module-dir kits/XnuPrelink --source-report ../p4-report/baseband-fix.json --report ../p4-report/baseband-image.json
+      - name: Publish ishtar desktop and radio candidate
         if: success() && inputs.mode != 'timing'
         working-directory: unixnu
         env:
           GH_TOKEN: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
-          TAG: ishtar-desktop-${{ github.run_id }}
+          TAG: ishtar-desktop-radio-${{ github.run_id }}
         run: |
           set -euo pipefail
           B=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/boot/boot.img
@@ -594,22 +618,26 @@ jobs:
           P=out/ishtar/ios-27.0.1-24A446/ishtar_ios27/payload/payload.img
           test -s "$B" && test -s "$K" && test -s "$P"
           ( cd out && shasum -a 256 gpuaddon.bin owner-trust.bundle ) > gpu-runtime-sha256.txt
-          shasum -a 256 "$B" "$K" "$P" ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json >> gpu-runtime-sha256.txt
+          shasum -a 256 "$B" "$K" "$P" ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json ../p4-report/baseband-fix.json ../p4-report/baseband-image.json ../p4-report/baseband-host/baseband-host.json ../p4-report/baseband-boot-host/baseband-boot-host.json >> gpu-runtime-sha256.txt
           cat > release-notes.md <<'NOTES'
           Xiaomi 13 Ultra (ishtar), iOS 27.0.1 24A446. Hardware verification pending.
           Original SpringBoard on every entry. No Data reset. Temporary boot only.
           xnu registers the ishtar SPI digitizer rule, xnu-hid keeps normal DriverKit matching.
           xnu-blit disables direct scanout. xnu-diag uses blit with on-screen diagnostics.
           xnu-cpu disables GPU startup. xnu-battery opts into existing ADSP handover only.
+          xnu-baseband opts into MPSS handover and explicitly enables CommCenter.
+          xnu-baseband-diag adds blit/UI diagnostics and exports at 240 s, resets at 300 s.
+          Default xnu leaves baseband and ADSP disabled. No MPSS firmware loader or IPA data path.
+          Host, arm64e, source-kernel and packed-kernel gates do not establish SIM or cellular service.
           NOTES
-          gh release create "$TAG" --repo ConCosew/ishtar-device --target e1b0be8b7cf156a30f5cf1bc511211c3298b2598 --title "Ishtar desktop candidate $TAG" --notes-file release-notes.md --prerelease --latest=false
-          gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json --repo ConCosew/ishtar-device --clobber
+          gh release create "$TAG" --repo ConCosew/ishtar-device --target c1c940930e2d6d3b7da2f26c4a2089b6a4e27903 --title "Ishtar desktop and radio candidate $TAG" --notes-file release-notes.md --prerelease --latest=false
+          gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json ../p4-report/baseband-fix.json ../p4-report/baseband-image.json ../p4-report/baseband-host/baseband-host.json ../p4-report/baseband-boot-host/baseband-boot-host.json --repo ConCosew/ishtar-device --clobber
           echo "published release $TAG"
       - name: Upload diagnostics artifact
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: ishtar-desktop-${{ github.run_id }}
+          name: ishtar-desktop-radio-${{ github.run_id }}
           retention-days: 3
           if-no-files-found: ignore
           path: |

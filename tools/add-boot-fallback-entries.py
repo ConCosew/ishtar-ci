@@ -10,6 +10,7 @@ import tomllib
 
 GPU_ONLY_ARGS = {'ishtar-gpu-start=1', 'gpu-metal=1', 'fb-gpu=1', 'sheng-fb-gpu=1', 'dpu-scanout=2', 'gpu-dcvs=1', 'gpu-dcvs-display-top=1', 'gpu-preempt=2'}
 DIAG_EXTRA_ARGS = ['sheng-log=1', 'sheng-diag-export=240', 'sheng-autoreset=300']
+BASEBAND_ARGS = ['ishtar-baseband=1', 'sheng-enable-jobs=com.apple.CommCenter']
 
 
 def sha(path):
@@ -44,6 +45,8 @@ def main():
             ('xnu-diag', 'iOS 27 (blit and touch diagnostics)', blit + DIAG_EXTRA_ARGS + ['ishtar-ui-observe=1', 'boot-ui-trace=1']),
             ('xnu-cpu', 'iOS 27 (CPU GOP fallback)', cpu),
             ('xnu-battery', 'iOS 27 (test UEFI battery handover)', base_tokens + ['ishtar-adsp=1']),
+            ('xnu-baseband', 'iOS 27 (test MPSS handover and CommCenter)', base_tokens + BASEBAND_ARGS),
+            ('xnu-baseband-diag', 'iOS 27 (MPSS, CommCenter and UI diagnostics)', blit + DIAG_EXTRA_ARGS + ['ishtar-ui-observe=1', 'boot-ui-trace=1'] + BASEBAND_ARGS),
         ]
         additions = ''
         for name, title, tokens in alternatives:
@@ -58,7 +61,7 @@ def main():
     meta['payload_bytes'] = image.stat().st_size
     meta['payload_sha256'] = sha(image)
     meta_path.write_text(json.dumps(meta, indent=2) + '\n', encoding='utf-8')
-    print('Added HID, blit, diagnostic, CPU and battery entries; updated payload sha256', meta['payload_sha256'])
+    print('Added HID, blit, diagnostic, CPU, battery and baseband entries; updated payload sha256', meta['payload_sha256'])
 
 
 if __name__ == '__main__':

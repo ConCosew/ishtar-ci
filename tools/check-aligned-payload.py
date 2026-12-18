@@ -154,7 +154,7 @@ def audit_metadata(payload, base, addon_report):
 def audit_config(config, args):
     assert config['boot']['default'] == 'xnu'
     entries = config['entry']
-    assert len(entries) == 8 and {e['id'] for e in entries} == {'xnu', 'xnu-blit', 'xnu-diag', 'xnu-cpu', 'xnu-hid', 'xnu-battery', 'reset', 'shutdown'}
+    assert len(entries) == 10 and {e['id'] for e in entries} == {'xnu', 'xnu-blit', 'xnu-diag', 'xnu-cpu', 'xnu-hid', 'xnu-battery', 'xnu-baseband', 'xnu-baseband-diag', 'reset', 'shutdown'}
     blit = next(e for e in entries if e['id'] == 'xnu-blit')
     assert blit['type'] == 'xnu' and blit['path'] == 'Payloads/kernel.macho'
     assert 'dpu-scanout=0' in blit['args'].split() and 'fb-gpu=1' in blit['args'].split() and len(blit['args']) < 1000
@@ -171,6 +171,11 @@ def audit_config(config, args):
     assert hid['args'].split() == [t for t in args if t != 'dk=0']
     battery = next(e for e in entries if e['id'] == 'xnu-battery')
     assert battery['args'].split() == args + ['ishtar-adsp=1']
+    radio_args = ['ishtar-baseband=1', 'sheng-enable-jobs=com.apple.CommCenter']
+    radio = next(e for e in entries if e['id'] == 'xnu-baseband')
+    radio_diag = next(e for e in entries if e['id'] == 'xnu-baseband-diag')
+    assert radio['args'].split() == args + radio_args
+    assert radio_diag['args'].split() == diag['args'].split() + radio_args
     for e in entries:
         if e['type'] == 'xnu':
             assert e['path'] == entry['path'] and e['initrd'] == entry['initrd']
@@ -178,6 +183,9 @@ def audit_config(config, args):
             assert len(e['args']) < 1000 and len({t.partition('=')[0] for t in tokens}) == len(tokens)
             assert not any(t.startswith('ishtar-island=') for t in tokens)
             assert ('ishtar-adsp=1' in tokens) == (e['id'] == 'xnu-battery')
+            is_radio = e['id'] in ('xnu-baseband', 'xnu-baseband-diag')
+            assert ('ishtar-baseband=1' in tokens) == is_radio
+            assert ('sheng-enable-jobs=com.apple.CommCenter' in tokens) == is_radio
     cpu = next(e for e in entries if e['id'] == 'xnu-cpu')
     assert cpu['type'] == 'xnu' and cpu['path'] == 'Payloads/kernel.macho'
     assert 'ishtar-gpu-start=1' not in cpu['args'].split() and 'gpu-metal=1' not in cpu['args'].split()
