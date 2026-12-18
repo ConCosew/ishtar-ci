@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: 458434f6c17d6eaf47794eba4fd5ae3aa06d47a9
+          ref: af0cedb87cb0aa710d6f633008ac5860eb1fc6cc
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -100,7 +100,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: 458434f6c17d6eaf47794eba4fd5ae3aa06d47a9
+          ref: af0cedb87cb0aa710d6f633008ac5860eb1fc6cc
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           persist-credentials: 'false'
@@ -630,7 +630,7 @@ jobs:
           Default xnu leaves baseband and ADSP disabled. No MPSS firmware loader or IPA data path.
           Host, arm64e, source-kernel and packed-kernel gates do not establish SIM or cellular service.
           NOTES
-          gh release create "$TAG" --repo ConCosew/ishtar-device --target 458434f6c17d6eaf47794eba4fd5ae3aa06d47a9 --title "Ishtar desktop and radio candidate $TAG" --notes-file release-notes.md --prerelease --latest=false
+          gh release create "$TAG" --repo ConCosew/ishtar-device --target af0cedb87cb0aa710d6f633008ac5860eb1fc6cc --title "Ishtar desktop and radio candidate $TAG" --notes-file release-notes.md --prerelease --latest=false
           gh release upload "$TAG" "$B" "$K" "$P" out/gpuaddon.bin out/owner-trust.bundle gpu-runtime-sha256.txt ../p4-report/apfs-constructor.json ../p4-report/apfs-vfs-context.json ../p4-report/data-baseline.json ../p4-report/data-setup.json ../p4-report/rtc-startup.json ../p4-report/touch-integration.json ../p4-report/addon-install.json ../p4-report/ui-observe.json ../p4-report/boot-reuse.json ../p4-report/gpu-bootstrap.json ../p4-report/gpu-addon-report.json ../p4-report/fastboot-fix.json ../p4-report/sched-fix.json ../p4-report/perf-tear-fix.json ../p4-report/baseband-fix.json ../p4-report/baseband-image.json ../p4-report/baseband-host/baseband-host.json ../p4-report/baseband-boot-host/baseband-boot-host.json --repo ConCosew/ishtar-device --clobber
           echo "published release $TAG"
       - name: Upload diagnostics artifact

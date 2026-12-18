@@ -11,7 +11,6 @@ import tomllib
 GPU_ONLY_ARGS = {'ishtar-gpu-start=1', 'gpu-metal=1', 'fb-gpu=1', 'sheng-fb-gpu=1', 'dpu-scanout=2', 'gpu-dcvs=1', 'gpu-dcvs-display-top=1', 'gpu-preempt=2'}
 DIAG_EXTRA_ARGS = ['sheng-log=1', 'sheng-diag-export=240', 'sheng-autoreset=300']
 BASEBAND_ARGS = ['ishtar-baseband=1', 'sheng-enable-jobs=com.apple.CommCenter']
-# Fastboot-fix-compatible default: CPU GOP copy and no untested Edge/CPUFreq/Thermal/GPU-DCVS defaults.
 
 
 def sha(path):
@@ -38,13 +37,8 @@ def main():
         xnu = entries[0]
         base_tokens = xnu['args'].split()
 
-        def set_arg(tokens, key, value):
-            out = [f'{key}={value}' if t.split('=', 1)[0] == key else t for t in tokens]
-            if not any(t.split('=', 1)[0] == key for t in out):
-                out.append(f'{key}={value}')
-            return out
-        blit = set_arg(set_arg(base_tokens, 'dpu-scanout', '0'), 'fb-gpu', '1')
-        cpu = set_arg(set_arg([t for t in base_tokens if t not in GPU_ONLY_ARGS], 'fb-gpu', '0'), 'dpu-scanout', '0')
+        blit = ['dpu-scanout=0' if t.startswith('dpu-scanout=') else t for t in base_tokens]
+        cpu = [t for t in base_tokens if t not in GPU_ONLY_ARGS] + ['fb-gpu=0', 'dpu-scanout=0']
         alternatives = [
             ('xnu-hid', 'iOS 27 (normal DriverKit matching)', [t for t in base_tokens if t != 'dk=0']),
             ('xnu-blit', 'iOS 27 (GPU blit, no DPU flip)', blit),
