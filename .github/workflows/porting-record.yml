@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ConCosew/ishtar-device
-          ref: af0cedb87cb0aa710d6f633008ac5860eb1fc6cc
+          ref: 691b7a25858c2ebf49329aff7ee807afe783196a
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN }}
           path: device
           fetch-depth: 0
