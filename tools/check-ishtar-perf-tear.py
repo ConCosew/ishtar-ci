@@ -76,6 +76,9 @@ def main():
         # Verify TouchContacts -> native_hid_input_events exists and IshtarGpuBootstrap reaches GPU DCVS & coherence
         starts = set(native.function_starts())
         owned_gpu = {va: n for n, va in symbols.items() if 'ishtar_gpuboot' in n and va in starts}
+        gpu_source = (args.tree / 'kits/ishtar/IshtarGpuBootstrap.cpp').read_text()
+        assert 'resume < 100;' in gpu_source and 'resume < 10000;' not in gpu_source, 'GPU SCM interrupted-call resume loop must cap at 100'
+        assert 'gpu-preempt=2' in (args.tree / 'kits/ishtar/board.toml').read_text(), 'retain the existing two-ring GPU preemption policy'
         assert any('13gpuDcvsThread' in n for n in owned_gpu.values()), 'gpuDcvsThread missing from emitted kernel'
         assert any('14coherenceProbe' in n for n in owned_gpu.values()), 'coherenceProbe missing from emitted kernel'
         assert any('14openCpAperture' in n for n in owned_gpu.values()), 'openCpAperture missing from emitted kernel'
