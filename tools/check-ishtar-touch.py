@@ -78,9 +78,9 @@ def verify_original_bindings(report, native, symbols):
 def check(original, emitted, Image, args):
     abi = json.loads(args.abi.read_text())
     repair_sha256 = {
-        'IshtarTouchHid.cpp': '11cef8d6db0d6cddfbe94ae9297554a4464bb7296706c665d1f4b7e3e13f687e',
+        'IshtarTouchHid.cpp': 'd0518c8108af4d9ba45c67d9fd5a6e45b554c84a1f687c80b46a90a5b3ccbccb',
         'IshtarTouchPlatform.cpp': 'cfcdc775497734902093e1fe2c848c053c04125f83638412918b0b38b1193a2b',
-        'TouchContacts.c': '6e3b013caa27e7507c0040510783e957e70a09f2cb371ef85cc3b282549883ef',
+        'TouchContacts.c': 'd6475e2b3e9f843d24bd761cf8c975c4051eaa49f02445d6db958ddff064556d',
         'TouchContacts.h': 'c425eb738a7035222c1b2f2d911865927490cabdb34265ddcb7f053718e1fbb8',
         'Ftm5.c': 'e7c1133c28315883de4cda1230959cda4fc0dd69d8b2028af04b42751d52a26b',
         'GpiSpiTransfer.c': '1799ff63ef67cd6a62d4e7fec70008b1b5123c1d8d5e11966a40c2a061ed2dac',

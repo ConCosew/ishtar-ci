@@ -124,6 +124,8 @@ int main(){
    assert(touch_contacts_update(&state,i,true,14400,32000));
    assert(touch_contacts_prepare(&state,packet)&&packet[60]==i+1);
    assert(packet[6*i]==3&&packet[6*i+1]==i+1&&packet[6*i+5]==127);
+   unsigned seen=0;
+   for(unsigned s=0;s<10;++s){unsigned cid=packet[6*s+1];assert(cid>=1&&cid<=10&&!(seen&(1u<<cid)));seen|=(1u<<cid);if(s>i)assert(packet[6*s]==0);}
    touch_contacts_commit(&state);
   }
   touch_contacts_release_all(&state);assert(touch_contacts_prepare(&state,packet)&&packet[60]==10);
