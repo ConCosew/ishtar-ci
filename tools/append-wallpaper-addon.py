@@ -60,7 +60,7 @@ def main():
         raise SystemExit('addon does not end with exactly one publication marker')
     # A previous cache may contain an older overlay. Only reuse the GPU payload.
     prefixes = ('wallpaper/', 'wallpaper-collections/', 'iphone-wallpaper/', 'coreservices/')
-    kept = [e for e in entries[:-1] if not e[0].startswith(prefixes)]
+    kept = [e for e in entries[:-1] if not e[0].startswith(prefixes) and e[0] != 'tu_debug']
     marker = entries[-1]
     files = []
     for path in sorted(p for p in args.wallpaper_dir.rglob('*') if p.is_file()):
@@ -73,7 +73,10 @@ def main():
         files.append((name, 0o644, len(raw), zlib.compress(raw, 9)))
     if not files:
         raise SystemExit('missing wallpaper tree')
-    all_entries = kept + files + [marker]
+    # Force Turnip sysmem/nocb via /private/var/ngpu/tu_debug to avoid GMEM BGRA red/blue swap.
+    tu_debug_raw = b'sysmem,nocb\n'
+    tu_debug_entry = ('tu_debug', 0o644, len(tu_debug_raw), zlib.compress(tu_debug_raw, 9))
+    all_entries = kept + files + [tu_debug_entry, marker]
     body = b''
     for name, mode, size, packed in all_entries:
         encoded = name.encode() + b'\0'
@@ -85,7 +88,8 @@ def main():
         tmp.write(blob)
         temp_name = tmp.name
     os.replace(temp_name, args.addon)
-    report = {'result': 'PASS', 'wallpaper_entries': len(files), 'total_entries': len(all_entries),
+    report = {'result': 'PASS', 'wallpaper_entries': len(files), 'tu_debug': 'sysmem,nocb',
+              'total_entries': len(all_entries),
               'addon_bytes': len(blob), 'addon_sha256': hashlib.sha256(blob).hexdigest()}
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + '\n')
