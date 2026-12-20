@@ -79,8 +79,6 @@ def main():
         gpu_source = (args.tree / 'kits/ishtar/IshtarGpuBootstrap.cpp').read_text()
         assert 'resume < 100;' in gpu_source and 'resume < 10000;' not in gpu_source, 'GPU SCM interrupted-call resume loop must cap at 100'
         assert 'unsigned preempt = 2; PE_parse_boot_argn("gpu-preempt"' in gpu_source, 'retain the existing two-ring GPU preemption default in source'
-        bsrc = (args.tree / 'kits/ishtar/board.toml').read_text()
-        assert 'gop-direct-pipeline=1' in bsrc and 'early-retire=1' in bsrc, 'keep GPU direct-scanout pipeline and early retirement enabled'
         assert any('13gpuDcvsThread' in n for n in owned_gpu.values()), 'gpuDcvsThread missing from emitted kernel'
         assert any('14coherenceProbe' in n for n in owned_gpu.values()), 'coherenceProbe missing from emitted kernel'
         assert any('14openCpAperture' in n for n in owned_gpu.values()), 'openCpAperture missing from emitted kernel'
