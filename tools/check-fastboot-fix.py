@@ -119,7 +119,12 @@ def main():
     assert b'CARenderServerStart' not in plugin_bin, 'iPad17,3 QuartzCore hook must remain disabled on iPhone17,2'
     assert b'ca virtualized key' not in plugin_bin, 'iPad17,3 QuartzCore option reader must remain disabled on iPhone17,2'
     assert b'CA_DISPLAY_EDR_HEADROOM' in plugin_bin, 'Expected CA_DISPLAY_EDR_HEADROOM env override missing'
-    assert read_addon_entry(args.addon, 'tu_debug') == b'sysmem,nocb\n', 'Expected tu_debug=sysmem,nocb in gpuaddon'
+    try:
+        read_addon_entry(args.addon, 'tu_debug')
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError('Experimental tu_debug must not be present in gpuaddon')
 
     report = {
         'result': 'PASS',
@@ -137,7 +142,7 @@ def main():
         },
         'adreno_metal_ipad_quartzcore_absent': True,
         'adreno_metal_iphone_quartzcore_rebased': False,
-        'tu_debug_sysmem_nocb': True,
+        'tu_debug_sysmem_nocb': False,
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
