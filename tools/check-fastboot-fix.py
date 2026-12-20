@@ -116,8 +116,8 @@ def main():
         assert dt_gap >= 0, f'__DATA overflow by {-dt_gap} bytes into {next_dt[2]}:{next_dt[3]}'
 
     plugin_bin = read_addon_entry(args.addon, 'addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal')
-    assert b'CARenderServerStart' not in plugin_bin, 'iPad17,3 QuartzCore CARenderServerStart hook still present'
-    assert b'ca virtualized key' not in plugin_bin, 'iPad17,3 QuartzCore reader string still present'
+    assert b'CARenderServerStart' in plugin_bin, 'Expected iPhone17,2 QuartzCore option rebase hook in plugin'
+    assert b'ca virtualized key' in plugin_bin, 'Expected iPhone17,2 QuartzCore option reader string in plugin'
     assert b'CA_DISPLAY_EDR_HEADROOM' in plugin_bin, 'Expected CA_DISPLAY_EDR_HEADROOM env override missing'
 
     report = {
@@ -135,6 +135,7 @@ def main():
             'data_gap_bytes': dt_gap,
         },
         'adreno_metal_ipad_quartzcore_absent': True,
+        'adreno_metal_iphone_quartzcore_rebased': True,
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')

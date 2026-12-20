@@ -20,9 +20,11 @@ board = tomllib.loads((a.kit.parent / 'board.toml').read_text())
 expected = runpy.run_path(str(tools / 'check-aligned-payload.py'))['BASE_ARGS']
 if board['payload']['kernel_args'] + ['sheng-gpu-addon=1'] != expected:
     sys.exit('Default boot arguments disagree with the payload gate')
-hid = (a.kit / 'touch/IshtarTouchHid.cpp').read_text().encode()
-if hashlib.sha256(hid).hexdigest() not in (tools / 'check-ishtar-touch.py').read_text():
-    sys.exit('IshtarTouchHid.cpp differs from the reviewed source pin')
+pins = (tools / 'check-ishtar-touch.py').read_text()
+for name in ('IshtarTouchHid.cpp', 'IshtarTouchPlatform.cpp', 'TouchContacts.c', 'TouchContacts.h', 'Ftm5.c'):
+    digest = hashlib.sha256((a.kit / 'touch' / name).read_text().encode()).hexdigest()
+    if f"'{name}': '{digest}'" not in pins:
+        sys.exit(name + ' differs from the reviewed source pin')
 
 
 def run(test):

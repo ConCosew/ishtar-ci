@@ -19,9 +19,12 @@ rule,=plistlib.loads(('<plist version="1.0">'+xml+'</plist>').encode())
 assert rule['IOClass']=='IOHIDEventDriver' and rule['IOProviderClass']=='IOHIDInterface'
 assert rule['IOPropertyMatch']=={'Product':'Ishtar Touch Screen'} and rule['Transport']=='SPI'
 page,usage=rule['DeviceUsagePage'],rule['DeviceUsage']
-assert (page,usage)==(13,4) and f'0x05,0x{page:02x},0x09,0x{usage:02x},0xa1,0x01,0x85,0x03' in source
+assert (page,usage)==(13,4)
+descriptor=source.split('static const uint8_t descriptor[] = {',1)[1].split('};',1)[0]
+assert descriptor.strip().startswith('0x05,0x0d,0x09,0x04,0xa1,0x01,')
+assert '0x85,' not in descriptor and descriptor.count('0xa1,0x01')==1
 assert source.index('bool added = registerIshtarDigitizer()') < source.index('device->start(provider)')
-print('PASS SPI touchscreen personality and Report 3 usage')
+print('PASS SPI touchscreen personality, primary digitizer usage and no report ID')
 body=source.split('    IOWorkLoop *inputLoop = nullptr;',1)[1].split('\npublic:',1)[0]
 body='    IOWorkLoop *inputLoop = nullptr;'+body
 shim=r'''#define KERNEL 1
@@ -96,11 +99,40 @@ static void setup(NativeIshtarTouch &d,IshtarTouchPlatform &p){
 static void stop(NativeIshtarTouch &d){assert(NativeIshtarTouch::stopOnWorkLoop(&d,nullptr,nullptr,nullptr,nullptr)==0);}
 static GpiSpiResult ready(void *,const uint8_t *,unsigned,uint8_t *rx,unsigned n){std::memset(rx,0,n);rx[1]=3;rx[9]=0x13;return GpiSpiOk;}
 static void unexpected(void *,unsigned,bool,unsigned,unsigned){assert(false);}
+static const uint8_t hidDescriptor[]={
+''' + descriptor + r'''};
+static void checkDescriptor(){
+ unsigned bits=0,size=0,count=0,fingers=0;
+ for(unsigned i=0;i<sizeof(hidDescriptor);){
+  unsigned tag=hidDescriptor[i++],n=tag&3;
+  if(n==3)n=4;
+  assert(i+n<=sizeof(hidDescriptor));
+  unsigned v=n?hidDescriptor[i]:0;
+  if(tag==0x75) size=v;
+  if(tag==0x95) count=v;
+  if(tag==0x81) bits+=size*count;
+  if(tag==0xa1 && v==2) ++fingers;
+  assert(tag!=0x85);
+  i+=n;
+ }
+ assert(fingers==10 && bits==488 && bits==8*TOUCH_REPORT_BYTES);
+}
 int main(){
- {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);stop(d);assert(accepted.size()==2&&accepted.back()[1]==2);assert(!d.contacts.committed[0].down&&!d.contacts.count&&!d.pendingReport);assert(stops==1&&destroys==1);auto n=submitted;stop(d);assert(submitted==n);}
- {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);rejects=1;stop(d);assert(accepted.size()==2&&accepted.back()[1]==2);assert(attempted[2]==attempted[3]);assert(!d.contacts.committed[0].down);}
+ checkDescriptor();
+ {TouchContacts state;touch_contacts_init(&state);uint8_t packet[61];
+  for(unsigned i=0;i<10;++i){
+   assert(touch_contacts_update(&state,i,true,14400,32000));
+   assert(touch_contacts_prepare(&state,packet)&&packet[60]==i+1);
+   assert(packet[6*i]==3&&packet[6*i+1]==i+1&&packet[6*i+5]==127);
+   touch_contacts_commit(&state);
+  }
+  touch_contacts_release_all(&state);assert(touch_contacts_prepare(&state,packet)&&packet[60]==10);
+  for(unsigned i=0;i<10;++i)assert(packet[6*i]==2&&packet[6*i+1]==i+1);
+  touch_contacts_commit(&state);assert(!state.count&&!state.committed[9].down);}
+ {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);stop(d);assert(accepted.size()==2&&accepted.back()[0]==2);assert(!d.contacts.committed[0].down&&!d.contacts.count&&!d.pendingReport);assert(stops==1&&destroys==1);auto n=submitted;stop(d);assert(submitted==n);}
+ {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);rejects=1;stop(d);assert(accepted.size()==2&&accepted.back()[0]==2);assert(attempted[2]==attempted[3]);assert(!d.contacts.committed[0].down);}
  {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);rejects=10;auto n=submitted;stop(d);assert(submitted==n+3&&accepted.size()==1);assert(d.contacts.committed[0].down&&d.contacts.count==1&&!d.pendingReport&&!d.reportReady);assert(stops==1&&destroys==1);}
- {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);rejects=0;NativeIshtarTouch::timerFired(&d,nullptr);assert(polls==1&&d.faulted&&!d.platformStarted);assert(!d.contacts.committed[0].down&&accepted.back()[1]==2);stop(d);}
+ {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);rejects=0;NativeIshtarTouch::timerFired(&d,nullptr);assert(polls==1&&d.faulted&&!d.platformStarted);assert(!d.contacts.committed[0].down&&accepted.back()[0]==2);stop(d);}
  {Ftm5Io io={nullptr,ready,nullptr,unexpected};assert(ftm5_read_events(&io)==Ftm5NotReady);}
  {reset();NativeIshtarTouch d;IshtarTouchPlatform p;touch_contacts_init(&d.contacts);
   d.reportReady=true;d.platform=&p;d.platformStarted=true;
@@ -118,8 +150,9 @@ int main(){
   p.callbacks.contact(p.callbacks.context,0,true,7200,12500);
   p.callbacks.contact(p.callbacks.context,0,false,0,0);
   p.callbacks.frame(p.callbacks.context);
-  assert(accepted.size()==5 && accepted[2][1]==3 && accepted[2][5]==255 && accepted[2][6]==127);
-  assert(accepted[3][1]==3 && accepted[3][6]<127 && accepted[4][1]==2 && !d.contacts.count);
+  assert(accepted.size()==5 && accepted[2].size()==61 && accepted[2][0]==3 && accepted[2][1]==1);
+  assert(accepted[2][4]==255 && accepted[2][5]==127 && accepted[2][60]==1);
+  assert(accepted[3][0]==3 && accepted[3][5]<127 && accepted[4][0]==2 && !d.contacts.count);
   stop(d);}
  std::puts("PASS real HID methods: pending-move stop, byte-identical lift retry, bounded rejected lift without commit, fault timer clear, runtime FTM5 reset, FIFO polling across late HID binding");
 }

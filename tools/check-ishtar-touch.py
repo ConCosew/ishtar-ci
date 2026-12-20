@@ -78,8 +78,10 @@ def verify_original_bindings(report, native, symbols):
 def check(original, emitted, Image, args):
     abi = json.loads(args.abi.read_text())
     repair_sha256 = {
-        'IshtarTouchHid.cpp': '012368177c8bc6092dcca4529a3fc1466e971ee53ed724ab11ad8246de99583d',
-        'IshtarTouchPlatform.cpp': '00deafdb80d31a9c2e189e1f7c7897f87c9306ec77d1c886d3e11b170b55e445',
+        'IshtarTouchHid.cpp': '11cef8d6db0d6cddfbe94ae9297554a4464bb7296706c665d1f4b7e3e13f687e',
+        'IshtarTouchPlatform.cpp': '455ab7a04bdc3e19470bd1061a61a344d186e9149a82756f2eb07c97bc451c25',
+        'TouchContacts.c': '6e3b013caa27e7507c0040510783e957e70a09f2cb371ef85cc3b282549883ef',
+        'TouchContacts.h': 'c425eb738a7035222c1b2f2d911865927490cabdb34265ddcb7f053718e1fbb8',
         'Ftm5.c': 'e7c1133c28315883de4cda1230959cda4fc0dd69d8b2028af04b42751d52a26b',
     }
     report_path = args.tree / 'build/native-ishtar-touch/build-report.json'
@@ -105,6 +107,8 @@ def check(original, emitted, Image, args):
     require(emitted.find(b'ishtar-touch: SPI digitizer personality added=') >= 0 and
             emitted.find(b'<key>Product</key><string>Ishtar Touch Screen</string>') >= 0,
             'Missing board-specific SPI touchscreen rule in emitted kernel')
+    require(emitted.find(bytes.fromhex('05 0d 09 04 a1 01 09 22 a1 02 09 42 15 00 25 01 75 01 95 01 81 02 09 47')) >= 0,
+            'Expected a single unnumbered touch screen descriptor')
     late = symbols.get('_native_legacy_display_late_probe')
     require(late is not None, 'late IOBSD display entry missing')
     require(symbols['_native_ishtar_touch_start'] in set(branches(function(native, late), late)),
@@ -145,7 +149,7 @@ def check(original, emitted, Image, args):
     require(addon_report['gpu_addon_sha256'] == sha(Path('out/gpuaddon.bin')), 'GPU addon bytes drifted')
     require(addon_report['trust_cache_sha256'] == sha(Path('out/owner-trust.bundle')), 'owner trust bundle bytes drifted')
     return {'result': 'PASS', 'hardware_verified': False, 'input_driver_integrated': True,
-            'touch_repair': {'version': 3, 'result': 'PASS', 'source_sha256': repair_sha256,
+            'touch_repair': {'version': 4, 'touch_report_bytes': 61, 'report_id': 0, 'result': 'PASS', 'source_sha256': repair_sha256,
                              'spi_digitizer_rule_emitted': True,
                              'stop_lift_attempts': 3, 'runtime_ready_fault': True,
                              'preactivation_cleanup': True, 'own_clock_vote_rollback': True},
