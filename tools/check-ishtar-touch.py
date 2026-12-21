@@ -79,7 +79,7 @@ def check(original, emitted, Image, args):
     abi = json.loads(args.abi.read_text())
     repair_sha256 = {
         'IshtarTouchHid.cpp': 'd0518c8108af4d9ba45c67d9fd5a6e45b554c84a1f687c80b46a90a5b3ccbccb',
-        'IshtarTouchPlatform.cpp': 'cfcdc775497734902093e1fe2c848c053c04125f83638412918b0b38b1193a2b',
+        'IshtarTouchPlatform.cpp': 'a269f4a54dec411445f8932a6b24cd935d53da1e81c5303f3211036aa1663880',
         'TouchContacts.c': 'd6475e2b3e9f843d24bd761cf8c975c4051eaa49f02445d6db958ddff064556d',
         'TouchContacts.h': 'c425eb738a7035222c1b2f2d911865927490cabdb34265ddcb7f053718e1fbb8',
         'Ftm5.c': 'e7c1133c28315883de4cda1230959cda4fc0dd69d8b2028af04b42751d52a26b',
