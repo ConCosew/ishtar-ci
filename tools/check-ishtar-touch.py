@@ -18,7 +18,7 @@ REQUIRED = (
     '_native_ishtar_touch_start', '_ishtar_touch_platform_create',
     '_ishtar_touch_platform_start', '_ishtar_touch_platform_poll',
     '_ishtar_touch_platform_stop', '_ishtar_touch_platform_destroy',
-    '_gpi_spi_exchange', '_ftm5_start', '_ftm5_read_events',
+    '_gpi_spi_exchange', '_gpi_spi_recover', '_ftm5_start', '_ftm5_read_events',
     '_touch_contacts_update', '_touch_contacts_prepare',
     '_touch_contacts_commit', '_touch_contacts_release_all', '_ishtar_touch_hid_stats',
 )
@@ -78,12 +78,12 @@ def verify_original_bindings(report, native, symbols):
 def check(original, emitted, Image, args):
     abi = json.loads(args.abi.read_text())
     repair_sha256 = {
-        'IshtarTouchHid.cpp': 'd0518c8108af4d9ba45c67d9fd5a6e45b554c84a1f687c80b46a90a5b3ccbccb',
-        'IshtarTouchPlatform.cpp': 'eb6dff03df2c7682b9f8b3372707accaf3e62bcfe1cd0b79ec1d841b8ba131af',
+        'IshtarTouchHid.cpp': 'de6ce59ed61c2bf92eed70fd610ee1da6e4ca118241a3c61d5339ef6e87f4944',
+        'IshtarTouchPlatform.cpp': '0f896ab273e98f6a1370f84b13385ad07d96adac4a969b1d9387fe2769eb7128',
         'TouchContacts.c': 'd6475e2b3e9f843d24bd761cf8c975c4051eaa49f02445d6db958ddff064556d',
         'TouchContacts.h': 'c425eb738a7035222c1b2f2d911865927490cabdb34265ddcb7f053718e1fbb8',
-        'Ftm5.c': '9aacb3160942c27af8c9ebbedc5cc742f258cbd992256b327ba6aada0d018602',
-        'GpiSpiTransfer.c': '1799ff63ef67cd6a62d4e7fec70008b1b5123c1d8d5e11966a40c2a061ed2dac',
+        'Ftm5.c': '8698154a070c86bbf402d6cd54d6023d37bd0866be706b7a1acdc332357eda48',
+        'GpiSpiTransfer.c': '0bb59684ddc22a15347edacc3cf99c665d243a554c438098f69785db3cff9435',
     }
     report_path = args.tree / 'build/native-ishtar-touch/build-report.json'
     report = json.loads(report_path.read_text())

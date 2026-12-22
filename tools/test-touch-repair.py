@@ -113,6 +113,36 @@ static GpiSpiResult ftm5MajorAndHover(void *,const uint8_t *,unsigned,uint8_t *r
 }
 struct Ftm5Rec{unsigned id;bool down;unsigned x,y;};
 static void recordContact(void *ctx,unsigned id,bool down,unsigned x,unsigned y){static_cast<std::vector<Ftm5Rec> *>(ctx)->push_back({id,down,x,y});}
+struct Ftm5StartSim{bool emitEcho;unsigned phase;};
+static void noopSleep(void *,unsigned){}
+static GpiSpiResult ftm5StartExchange(void *ctx,const uint8_t *tx,unsigned txN,uint8_t *rx,unsigned rxN){
+ auto *s=static_cast<Ftm5StartSim *>(ctx);
+ if(rx&&rxN)std::memset(rx,0,rxN);
+ if(txN==5&&tx[0]==0xfb){rx[1]=0x36;rx[2]=0x48;return GpiSpiOk;}
+ if(txN==6&&tx[0]==0xfa){s->phase=1;return GpiSpiOk;}
+ if(txN==1&&tx[0]==0x87){
+  if(s->phase==1){rx[1]=0x03;s->phase=2;return GpiSpiOk;}
+  if(s->phase==2&&s->emitEcho){rx[1]=0x43;rx[2]=0x01;rx[3]=0xc0;rx[4]=0x21;rx[5]=0x01;s->phase=3;return GpiSpiOk;}
+  return GpiSpiOk;
+ }
+ return GpiSpiOk;
+}
+struct GpiSim{uint8_t dma[GPI_DMA_BYTES];uint32_t txRp,rxRp,evRp;bool stall;};
+static uint32_t gpiSimRead(void *ctx,uint32_t off){
+ auto *s=static_cast<GpiSim *>(ctx);
+ if(off==GPI_TX_STATE||off==GPI_RX_STATE)return 2u<<20;
+ if(off==GPI_TX_RP)return s->txRp;
+ if(off==GPI_RX_RP)return s->rxRp;
+ if(off==GPI_EVENT_RP)return s->evRp;
+ return 0;
+}
+static void gpiSimWrite(void *ctx,uint32_t off,uint32_t val){
+ auto *s=static_cast<GpiSim *>(ctx);
+ if(!s->stall&&off==GPI_TX_DB)s->txRp=val;
+ if(!s->stall&&off==GPI_RX_DB)s->rxRp=val;
+}
+static void gpiSimSync(void *,unsigned,unsigned,bool){}
+static void gpiSimDelay(void *,unsigned){}
 static void unexpected(void *,unsigned,bool,unsigned,unsigned){assert(false);}
 static const uint8_t hidDescriptor[]={
 ''' + descriptor + r'''};
@@ -158,6 +188,21 @@ int main(){
   assert(recs[0].id==2&&recs[0].down&&recs[0].x==7200&&recs[0].y==16000);
   assert(recs[1].id==2&&recs[1].down&&recs[1].x==7300&&recs[1].y==12000);
   assert(recs[2].id==2&&!recs[2].down&&recs[2].x==0&&recs[2].y==0);}
+ {Ftm5StartSim noEcho={false,0},withEcho={true,0};
+  Ftm5Io i1={&noEcho,ftm5StartExchange,noopSleep,unexpected},i2={&withEcho,ftm5StartExchange,noopSleep,unexpected};
+  assert(ftm5_start(&i1)==Ftm5NotReady);
+  assert(ftm5_start(&i2)==Ftm5Ok);}
+ {GpiSim sim={};sim.txRp=GPI_DMA_IOVA+GPI_RING_TX;sim.rxRp=GPI_DMA_IOVA+GPI_RING_RX;sim.evRp=GPI_DMA_IOVA+GPI_RING_EVENT;sim.stall=true;
+  GpiSpiEngine eng={sim.dma,&sim,gpiSimRead,gpiSimWrite,gpiSimSync,gpiSimDelay,0,0,0,true};
+  uint8_t tx[1]={0x87},rx[9]={};
+  assert(gpi_spi_exchange(&eng,tx,1,rx,9)==GpiSpiTimedOut&&!eng.ready);
+  assert(gpi_spi_exchange(&eng,tx,1,rx,9)==GpiSpiInvalid);
+  sim.stall=false;
+  assert(gpi_spi_recover(&eng)==GpiSpiOk&&eng.ready);
+  assert(gpi_spi_exchange(&eng,tx,1,rx,9)==GpiSpiOk);}
+ {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);pollFault=false;rejects=200;
+  for(unsigned i=0;i<200;++i)NativeIshtarTouch::timerFired(&d,nullptr);
+  assert(polls==200&&!d.faulted);stop(d);}
  {reset();NativeIshtarTouch d;IshtarTouchPlatform p;touch_contacts_init(&d.contacts);
   d.reportReady=true;d.platform=&p;d.platformStarted=true;
   p.callbacks={&d,NativeIshtarTouch::contact,NativeIshtarTouch::frame,NativeIshtarTouch::platformFault};
@@ -184,6 +229,6 @@ int main(){
 (OUT/'test-hid.cpp').write_text(shim+body+tests,newline='\n')
 for name in ('TouchContacts','Ftm5','GpiSpiTransfer'):
  subprocess.run(['gcc','-std=c11','-pedantic-errors','-Wall','-Wextra','-Werror','-I',str(KIT),'-c',str(KIT/(name+'.c')),'-o',str(OUT/(name+'.o'))],check=True)
-subprocess.run(['g++','-std=c++17','-pedantic-errors','-Wall','-Wextra','-Werror','-I',str(KIT),str(OUT/'test-hid.cpp'),str(OUT/'TouchContacts.o'),str(OUT/'Ftm5.o'),'-o',str(OUT/'test-hid.exe')],check=True)
+subprocess.run(['g++','-std=c++17','-pedantic-errors','-Wall','-Wextra','-Werror','-I',str(KIT),str(OUT/'test-hid.cpp'),str(OUT/'TouchContacts.o'),str(OUT/'Ftm5.o'),str(OUT/'GpiSpiTransfer.o'),'-o',str(OUT/'test-hid.exe')],check=True)
 subprocess.run([str(OUT/'test-hid.exe')],check=True)
 (OUT/'hid-host-result.json').write_text(json.dumps({'result':'PASS','source_sha256':hashlib.sha256((KIT/'IshtarTouchHid.cpp').read_bytes()).hexdigest(),'hardware_verified':False,'actual_hid_methods':True,'iokit_stubs':True},indent=2)+'\n',newline='\n')
