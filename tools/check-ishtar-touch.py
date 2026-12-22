@@ -79,10 +79,10 @@ def check(original, emitted, Image, args):
     abi = json.loads(args.abi.read_text())
     repair_sha256 = {
         'IshtarTouchHid.cpp': 'd0518c8108af4d9ba45c67d9fd5a6e45b554c84a1f687c80b46a90a5b3ccbccb',
-        'IshtarTouchPlatform.cpp': 'a269f4a54dec411445f8932a6b24cd935d53da1e81c5303f3211036aa1663880',
+        'IshtarTouchPlatform.cpp': 'eb6dff03df2c7682b9f8b3372707accaf3e62bcfe1cd0b79ec1d841b8ba131af',
         'TouchContacts.c': 'd6475e2b3e9f843d24bd761cf8c975c4051eaa49f02445d6db958ddff064556d',
         'TouchContacts.h': 'c425eb738a7035222c1b2f2d911865927490cabdb34265ddcb7f053718e1fbb8',
-        'Ftm5.c': 'e7c1133c28315883de4cda1230959cda4fc0dd69d8b2028af04b42751d52a26b',
+        'Ftm5.c': '9aacb3160942c27af8c9ebbedc5cc742f258cbd992256b327ba6aada0d018602',
         'GpiSpiTransfer.c': '1799ff63ef67cd6a62d4e7fec70008b1b5123c1d8d5e11966a40c2a061ed2dac',
     }
     report_path = args.tree / 'build/native-ishtar-touch/build-report.json'

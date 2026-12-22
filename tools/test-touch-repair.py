@@ -98,6 +98,21 @@ static void setup(NativeIshtarTouch &d,IshtarTouchPlatform &p){
 }
 static void stop(NativeIshtarTouch &d){assert(NativeIshtarTouch::stopOnWorkLoop(&d,nullptr,nullptr,nullptr,nullptr)==0);}
 static GpiSpiResult ready(void *,const uint8_t *,unsigned,uint8_t *rx,unsigned n){std::memset(rx,0,n);rx[1]=3;rx[9]=0x13;return GpiSpiOk;}
+static GpiSpiResult ftm5Err(void *ctx,const uint8_t *,unsigned,uint8_t *rx,unsigned n){std::memset(rx,0,n);rx[1]=0xF3;rx[2]=*static_cast<uint8_t *>(ctx);return GpiSpiOk;}
+static GpiSpiResult ftm5MajorAndHover(void *,const uint8_t *,unsigned,uint8_t *rx,unsigned n){
+ std::memset(rx,0,n);
+ // Event 0: enter with major-axis bits set (0x17), id=2, touch_type=1 (finger), x=7200, y=16000
+ rx[1]=0x17;rx[2]=0x21;rx[3]=7200&0xff;rx[4]=7200>>8;rx[5]=16000&0xff;rx[6]=16000>>8;
+ // Event 1: hover (touch_type=5) must be ignored
+ rx[9]=0x23;rx[10]=0x25;rx[11]=100;rx[13]=200;
+ // Event 2: motion with major-axis bits set (0x2B), id=2, touch_type=1, x=7300, y=12000
+ rx[17]=0x2B;rx[18]=0x21;rx[19]=7300&0xff;rx[20]=7300>>8;rx[21]=12000&0xff;rx[22]=12000>>8;
+ // Event 3: leave with major-axis bits set (0x3F), id=2, touch_type=1
+ rx[25]=0x3F;rx[26]=0x21;
+ return GpiSpiOk;
+}
+struct Ftm5Rec{unsigned id;bool down;unsigned x,y;};
+static void recordContact(void *ctx,unsigned id,bool down,unsigned x,unsigned y){static_cast<std::vector<Ftm5Rec> *>(ctx)->push_back({id,down,x,y});}
 static void unexpected(void *,unsigned,bool,unsigned,unsigned){assert(false);}
 static const uint8_t hidDescriptor[]={
 ''' + descriptor + r'''};
@@ -136,6 +151,13 @@ int main(){
  {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);rejects=10;auto n=submitted;stop(d);assert(submitted==n+3&&accepted.size()==1);assert(d.contacts.committed[0].down&&d.contacts.count==1&&!d.pendingReport&&!d.reportReady);assert(stops==1&&destroys==1);}
  {reset();NativeIshtarTouch d;IshtarTouchPlatform p;setup(d,p);rejects=0;NativeIshtarTouch::timerFired(&d,nullptr);assert(polls==1&&d.faulted&&!d.platformStarted);assert(!d.contacts.committed[0].down&&accepted.back()[0]==2);stop(d);}
  {Ftm5Io io={nullptr,ready,nullptr,unexpected};assert(ftm5_read_events(&io)==Ftm5NotReady);}
+ {uint8_t wdt=0x06,esd=0xF0;Ftm5Io i1={&wdt,ftm5Err,nullptr,unexpected},i2={&esd,ftm5Err,nullptr,unexpected};
+  assert(ftm5_read_events(&i1)==Ftm5NotReady&&ftm5_read_events(&i2)==Ftm5NotReady);}
+ {std::vector<Ftm5Rec> recs;Ftm5Io io={&recs,ftm5MajorAndHover,nullptr,recordContact};
+  assert(ftm5_read_events(&io)==Ftm5Ok&&recs.size()==3);
+  assert(recs[0].id==2&&recs[0].down&&recs[0].x==7200&&recs[0].y==16000);
+  assert(recs[1].id==2&&recs[1].down&&recs[1].x==7300&&recs[1].y==12000);
+  assert(recs[2].id==2&&!recs[2].down&&recs[2].x==0&&recs[2].y==0);}
  {reset();NativeIshtarTouch d;IshtarTouchPlatform p;touch_contacts_init(&d.contacts);
   d.reportReady=true;d.platform=&p;d.platformStarted=true;
   p.callbacks={&d,NativeIshtarTouch::contact,NativeIshtarTouch::frame,NativeIshtarTouch::platformFault};
